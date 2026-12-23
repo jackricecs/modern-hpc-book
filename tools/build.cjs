@@ -1,0 +1,39 @@
+const fs=require('node:fs');
+process.chdir(require('node:path').join(__dirname,'..'));
+const katex=require('../assets/katex/katex.min.js');
+const read=p=>fs.readFileSync(p,'utf8').replace(/\r/g,'').trim();
+const esc=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+const parts=[];
+for(const line of read('docs/OUTLINE.md').split('\n')){
+  if(line.startsWith('## ')){
+    const [,id,title]=line.match(/^## (\S+) (.+)/);
+    parts.push({id,title,items:[]});
+  }else if(line.includes('｜')){
+    const [,id,title,topics]=line.match(/^(\S+) (.+?)｜(.+)/);
+    parts.at(-1).items.push({id,title,topics});
+  }else if(line.startsWith('★ '))parts.at(-1).project=line.slice(2);
+}
+if(parts.length!==13 || !parts.every((p,i)=>i===12?p.items.length===6:p.items.length===5 && p.project))throw Error('outline');
+const source=read('examples/adder.cpp').split('\n').map(l=>{
+  if(l.trim().startsWith('//'))return '<span class="comment">'+esc(l)+'</span>';
+  return esc(l).replace(/\b(constexpr|return|static_assert|for|unsigned|template|bool|auto|if|int|void|using|struct|const|int64_t|uint32_t|char|false|true|include)\b/g,'<span class="kw">$1</span>');
+}).join('\n');
+let num=0;
+const body=['01','01-lab'].map(name=>read('chapters/'+name+'.html')).join('\n')
+ .replace(/\$\$([\s\S]*?)\$\$|\$([^$\n]+?)\$/g,(_,d,i)=>{
+   num++;
+   return katex.renderToString((d||i).replaceAll('&lt;','<').replaceAll('&gt;','>'),{displayMode:!!d,throwOnError:true});
+ })
+ .replace('@@CPP@@',()=>source)
+ .replace('@@CHECKED@@',()=>esc(read('examples/checked.cpp')))
+ .replace('@@COUT@@',()=>esc(read('results/checked.txt')))
+ .replace('@@CASM@@',()=>esc(read('results/checked.s')))
+ .replace('@@OUTPUT@@',esc(read('results/adder.txt')))
+ .replace('@@ASM@@',esc(read('results/native.s').split('\n').filter(l=>/^add_native:|^\s+(lea|ret)\b/.test(l)).join('\n')));
+const sections=[...body.matchAll(/<section id="(.*?)">\s*<h2>(.*?)<\/h2>/g)];
+const nav=sections.map(([,id,title],i)=>'<a href="#'+id+'"><span>1.'+(i+1)+'</span>'+title+'</a>').join('');
+const html=read('tools/reader.html').replace('@@CHAPTER@@',()=>body).replaceAll('@@NAV@@',nav)
+ .replace('@@GUIDE@@',()=>JSON.stringify(read('docs/GUIDE.md')).replaceAll('<','\\u003c'))
+ .replace('@@PARTS@@',()=>JSON.stringify(parts).replaceAll('<','\\u003c'));
+fs.writeFileSync('index.html',html+'\n');
+console.log(parts.length-1,'parts,',sections.length,'sections,',num,'formulae');

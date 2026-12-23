@@ -1,0 +1,115 @@
+<section id="lab">
+<h2>实验室：让进位走一遍</h2>
+<p>先用默认的 127 加 1。第 0 位生成进位，第 1 到 6 位接力传播，第 7 位接到进位却不再向外传。把输入改成 255 加 1，看最后一级如何变化。每一步表示一个逻辑依赖，动画速度不对应真实 CPU 周期。</p>
+<div class="lab">
+<div class="bar"><div class="over">实验 02 <em>/</em> 逐位进位加法器</div><select id="width" aria-label="选择位宽"><option value="4">4 位</option><option value="8" selected>8 位</option><option value="16">16 位</option><option value="32">32 位</option></select></div>
+<div class="presets"><button data-case="0">正数越界</button><button data-case="1">进位溢出字长</button><button data-case="2">两个最小负数</button><button data-case="3">普通加法</button></div>
+<div class="entry"><label>A <input id="a" type="number" min="0" value="127"></label> + <label>B <input id="b" type="number" min="0" value="1"></label></div>
+<small id="domain"></small>
+<div class="scroll"><div id="board"></div></div>
+<div class="circuit" aria-label="当前位的全加器逻辑">
+<svg viewBox="0 0 560 170" role="img" aria-label="A 与 B 先异或产生 P，相与产生 G。P 与进位异或得到和，G 或 P 与进位的乘积得到下一进位">
+<g fill="none" stroke-width="2" stroke="currentColor">
+<path data-bit="a" d="M45 26H114M70 26V115H114"/>
+<path data-bit="b" d="M45 56H114M91 56V145H114"/>
+<path data-bit="c" d="M45 87H270V56H306M270 87V115H306"/>
+<path data-bit="p" d="M196 41H230V26H306M230 41V145H306"/>
+<path data-bit="g" d="M196 130H210V161H399V141H416"/>
+<path data-bit="s" d="M388 41H512"/>
+<path data-bit="t" d="M388 130H395V111H416"/>
+<path data-bit="o" d="M484 126H512"/>
+</g>
+<g class="gate"><rect x="114" y="15" width="82" height="52" rx="10"/><rect x="114" y="104" width="82" height="52" rx="10"/><rect x="306" y="15" width="82" height="52" rx="10"/><rect x="306" y="104" width="82" height="52" rx="10"/><rect x="416" y="100" width="68" height="52" rx="10"/></g>
+<g text-anchor="middle"><text x="155" y="46">XOR</text><text x="155" y="135">AND</text><text x="347" y="46">XOR</text><text x="347" y="135">AND</text><text x="450" y="131">OR</text>
+<text x="22" y="31" id="wirea"/><text x="22" y="61" id="wireb"/><text x="22" y="92" id="wirec"/><text x="222" y="16" id="wirep"/><text x="227" y="120" id="wireg"/><text x="534" y="46" id="wires"/><text x="536" y="131" id="wireo"/></g></svg>
+<div id="explain" aria-live="polite"></div></div>
+<div class="playback"><button id="play" class="solid">▶ 播放</button><button id="step">单步</button><button id="reset">复位</button><input type="range" id="range" min="0" value="0" aria-label="已完成位数"><output id="count"></output></div>
+<div id="summary"></div>
+</div>
+<h3>从串行传播到并行前缀</h3>
+<p>32 位是否必须依次等完 32 级？将一段相邻位看作一个关于输入进位 $c$ 的函数 $F(c)=G\lor(P\land c)$。先经过低段 L，再经过高段 H。代入并用分配律展开，可得</p>
+$$\begin{aligned}
+F_H(F_L(c))&=G_H\lor(P_H\land G_L)\lor(P_H\land P_L\land c),\\
+(G,P)&=\big(G_H\lor(P_H\land G_L),\,P_H\land P_L\big).
+\end{aligned}$$
+<p>合并后仍是同样形式。把三个连续段按两种括号顺序展开，生成项均为 $G_3\lor P_3G_2\lor P_3P_2G_1$，传播项均为 $P_3P_2P_1$（这里省略的乘号代表逻辑与）。因此可以按树形做并行前缀合并。每轮把已覆盖的跨度翻倍，32 位在 5 轮合并后即可覆盖全长。代价是额外布线和逻辑门。5 是合并层数，不能当作 5 个 CPU 时钟周期。</p>
+</section>
+
+<section id="cpp">
+<h2>C++20 与完整底层实现</h2>
+<p>数学解释与电路模型已经确定。现在要确保 C++ 编译器按我们预想的规则求值。以下实验使用提供精确位宽整数类型、<code>int</code> 宽 32 位的环境。</p>
+<table><thead><tr><th>表达式</th><th>发生了什么</th></tr></thead><tbody>
+<tr><td><code>uint8_t(255) + uint8_t(1)</code></td><td>两个操作数提升到 int，得到 256。</td></tr>
+<tr><td><code>uint8_t(256)</code></td><td>转换到 8 位无符号类型，取得 0。</td></tr>
+<tr><td><code>UINT32_MAX + 1u</code></td><td>本机以 32 位无符号类型求和，模 2³² 得 0。</td></tr>
+<tr><td><code>INT_MAX + 1</code></td><td>若在 int 中求值，超出范围，行为未定义。</td></tr></tbody></table>
+<p>补码描述如何用位串表示数。表达式能否越界由语言的运算规则决定。即使某台机器的加法器只留下低位，编译器也可在没有有符号溢出的前提下简化 <code>x + 1 &gt; x</code>。把结果事后转为宽类型已经太晚，应先扩大操作数，再相加。</p>
+<h3>代码导读</h3>
+<ol><li><code>full</code> 只处理三个 0 或 1。<code>^</code>、<code>&amp;</code> 和 <code>|</code> 分别对应异或、与和或。</li>
+<li><code>ripple&lt;N&gt;</code> 用右移与掩码取位。每轮开始，变量 <code>c</code> 保存 $c_i$，低 $i$ 位已经正确。先保存进入本位的进位，再计算下一进位。离开最后一轮时两者的异或就是 OF。循环计数器可以使用自增，产生数据和的路径只用移位和逻辑门。</li>
+<li><code>decode</code> 的前提是输入已落在 $[0,2^N)$。用 64 位常数构造 $2^{32}$，避开对 32 位数左移 32 位的错误。每个输入都先检查或由位宽保证。</li>
+<li><code>check</code> 独立计算无符号和与有符号和。前者最大为 $2^{33}-2$，后者最小为 $-2^{32}$，都能用 64 位有符号整数安全表示。用取余与区间比较核对三项输出，无需假定门电路正确。</li></ol>
+<div class="codebar"><a href="examples/adder.cpp" download>↓ adder.cpp</a><button data-copy="source">复制完整代码</button></div>
+<pre class="source" tabindex="0"><code id="source">@@CPP@@</code></pre>
+<h3>用本机编译器运行</h3>
+<p>在仓库根目录打开终端，选择任意一套工具。无参数时运行完整自测。提供两个十进制无符号数时按 32 位计算，超出范围或格式错误返回 2，校验不符返回 1。</p>
+<div class="tabs" role="group" aria-label="编译器选择"><button data-tool="msvc">MSVC</button><button data-tool="gcc">GCC</button><button data-tool="clang">Clang</button><button data-tool="zig" class="active">Zig C++</button><button data-tool="cmake">CMake</button><button data-copy="commands">复制命令</button></div>
+<pre><code id="commands"></code></pre>
+<small id="terminal"></small>
+</section>
+
+<section id="results">
+<h2>实测输出与编译器的选择</h2>
+<p>以下是 Windows x86-64 上用 Zig 0.12.0-dev.1286 携带的 Clang 17.0.3、C++20 和 <code>-O2</code> 编译后，无参数运行的标准输出。<a href="results/adder.txt">查看原始记录 ↗</a></p>
+<pre class="terminal"><code>@@OUTPUT@@</code></pre>
+<p>前五行的箭头右侧是截断以后的无符号值，<code>signed</code> 是同一结果的补码读法。第一行的数学和为 128，但补码解码结果为 −128。它准确报告了 OF，故校验通过。</p>
+<p>8 位有 $256^2=65\,536$ 组有序输入，可全部枚举。32 位共有 $2^{64}$ 组，本次覆盖 8 个边界值的笛卡尔积，另用种子 42 的线性同余序列生成 100,000 对。固定种子便于复现，不能保证无偏或穷尽。一般情形的依据是第 4 节的不变式证明。</p>
+<h3>对照实验：把加法交还给编译器</h3>
+<p>程序中的 <code>add_native</code> 直接返回 <code>a + b</code>。用下列命令生成 Intel 语法汇编。节选保留实际指令，完整函数片段见 <a href="results/native.s">native.s</a>。</p>
+<pre><code>zig c++ -std=c++20 -O2 -S -masm=intel examples/adder.cpp -o adder.s
+
+@@ASM@@</code></pre>
+<p>Windows x64 的前两个整数参数分别从 ECX 与 EDX 取低 32 位，结果经 EAX 返回。<code>lea</code> 按地址表达式计算和，方括号在这里不触发读内存。即使 RCX 与 RDX 的高位未知，也不会改变低 32 位的结果。<code>ret</code> 随后返回。</p>
+<p>关键差别在于 <code>lea</code> 不更新算术标志，而 <code>add</code> 会。函数的可观察结果只有一个无符号和，编译器可以选用其中任一种。不要从 C++ 的加号推断某条特定指令，更不能从这两行汇编推断芯片内部采用哪种前缀网络。</p>
+<h3>让编译器交出 CF 与 OF</h3>
+<p>把任务改成“写出低 32 位，再返回结果是否超出目标类型范围”。Clang 和 GCC 的 <a href="https://clang.llvm.org/docs/LanguageExtensions.html#checked-arithmetic-builtins">整数检查内建函数</a> 对越界情形有明确定义。这里用同一对位串做两次运算，让目标指针的类型决定检查哪一种越界。完整程序还用 64 位算术逐项验证。该扩展不是 C++20 标准库的一部分。</p>
+<div class="codebar"><a href="examples/checked.cpp" download>↓ checked.cpp</a><button data-copy="checked">复制完整代码</button></div>
+<pre class="source" tabindex="0"><code id="checked">@@CHECKED@@</code></pre>
+<p>用与上面相同的 Windows 工具链构建并导出汇编。终端中第二条命令运行测试，第三条只生成汇编文件。</p>
+<pre><code>zig c++ -std=c++20 -Wall -Wextra -O2 examples/checked.cpp -o checked.exe
+.\checked.exe
+zig c++ -std=c++20 -O2 -S -masm=intel examples/checked.cpp -o checked.s</code></pre>
+<p>以下是本机 <a href="results/checked.txt">运行输出</a>。输入按有符号十进制打印。第三行的 −1 用无符号数读是 4,294,967,295，最后一行两个负数的位串都是 <code>0x80000000</code>。</p>
+<pre class="terminal"><code>@@COUT@@</code></pre>
+<p>再看两段实际生成的 <a href="results/checked.s">函数指令</a>，这里只保留函数名和可执行指令。</p>
+<pre><code>@@CASM@@</code></pre>
+<p>两个版本都用 <code>add ecx, edx</code>，同一个 32 位和写入 ECX，标志寄存器同时记录 CF 与 OF。无符号版本的 <code>setb al</code> 在 CF 为 1 时将 AL 设为 1，有符号版本的 <code>seto al</code> 则读取 OF。两条指令在条件不满足时都写 0。<code>mov</code> 将和写到第三个参数 R8 指向的地址，调用者从 AL 取得布尔结果。</p>
+<p>现在可以对照第 5 节的结论。两种解释共享同一条加法指令，选择不同的标志完成范围判断。试着遮住输出的最后两列，只用 $c_{31}$ 和 $c_{32}$ 还原四行结果。</p>
+<h3>性能实验该测什么？</h3>
+<p>模型中的逐位路径最坏依赖深度随 $n$ 线性增长，并行前缀的合并深度随 $\log_2 n$ 增长。这是逻辑网络的分析。程序还会解析参数、构造测试输入和输出文本，对整个程序计时无法测出单次整数加法延迟。若要测延迟，应让后一次操作依赖前一次的结果，检查最终汇编并剔除循环开销。若要测吞吐量，应使用多条独立依赖链。本次只报告正确性与汇编观察。</p>
+</section>
+
+<section id="practice">
+<h2>习题、解答与延伸阅读</h2>
+<p>先在纸上写出结论，再打开解答。第 2 题可以用上面的单步实验验证。</p>
+<details><summary>01 · 证明　为什么加法逆元等于自身的 8 位编码只有两个？</summary><p>条件为 $2x\equiv0\pmod{256}$，即存在整数 $k$ 使 $2x=256k$，故 $x=128k$。在 $0\le x&lt;256$ 内只有 0 与 128。推广到 $n$ 位即 0 与 $2^{n-1}$。</p></details>
+<details><summary>02 · 手算　用 8 位相加 200 与 100，CF、OF 分别是多少？</summary><p>无符号和 300 的低八位是 44，CF 为 1。200 对应补码 −56，故补码数学和为 $-56+100=44$，OF 为 0。两种读法同样返回 <code>0010 1100</code>。</p></details>
+<details><summary>03 · 编程　怎样在没有更宽整数的情况下检查有符号加法？</summary><p>若 b 为正，先看 a 是否超过最大值减 b。若 b 为负，先看 a 是否小于最小值减 b。两次减法都在安全区间内，短路求值保证只算匹配的一项。</p><pre><code>#include &lt;climits&gt;
+bool checked_add(int a, int b, int&amp; out) {
+    if ((b &gt; 0 &amp;&amp; a &gt; INT_MAX - b) ||
+        (b &lt; 0 &amp;&amp; a &lt; INT_MIN - b)) return false;
+    out = a + b;
+    return true;
+}</code></pre></details>
+<details><summary>04 · 研究　将加法推广为减法时，为什么要改变初始进位？</summary><p>用 $A+\overline B+1=A-B+M$。把第二个操作数逐位取反并令 $c_0=1$，即可得到差的低位。完整的无符号和至少为 $M$ 当且仅当 $A\ge B$。故加法链的最终进位为 1 表示无需借位。x86 SUB 的 CF 按借位定义，方向与这里的进位相反。</p></details>
+<h3>从规范读到生产代码</h3>
+<ul class="refs">
+<li><a href="https://eel.is/c++draft/basic.fundamental">C++ 工作草案 · 基本类型</a>　逐项核对补码、无符号算术和有符号越界。再读 <a href="https://eel.is/c++draft/conv.prom">整数提升</a> 与 <a href="https://eel.is/c++draft/conv.integral">整数转换</a>。链接指向滚动草案。</li>
+<li><a href="https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html">Intel 软件开发手册 · 卷 2</a>　查找 ADD、LEA、SUB 的 Operation 和 Flags Affected。</li>
+<li><a href="https://learn.microsoft.com/en-us/cpp/build/x64-calling-convention">Microsoft · x64 调用约定</a>　核对参数和返回值所在寄存器。</li>
+<li><a href="https://github.com/llvm/llvm-project/blob/main/llvm/include/llvm/Support/MathExtras.h">LLVM · MathExtras.h</a>　搜索 AddOverflow，比较编译器内建操作与通用实现，找出如何避免先发生有符号越界。</li>
+<li><a href="https://github.com/google/highway/blob/master/hwy/ops/shared-inl.h">Google Highway · shared-inl.h</a>　搜索 Rebind。记录改变元素宽度后哪些量保持不变，再回到第 3 节区分数值扩展和类型描述。</li>
+</ul>
+<aside class="note"><b>下一章的起点</b>对固定精度整数，相邻的可表示值总相差 1。若想在 32 位里同时装下星系的距离和原子的尺度，就必须放弃这种等间距。下一章从间距如何随指数变化开始。</aside>
+</section>
+<footer><a href="#top">↑ 返回章首</a><button data-open="02">下一章提纲　浮点数与 IEEE 754 →</button></footer>

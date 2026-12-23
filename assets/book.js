@@ -1,0 +1,218 @@
+'use strict';
+const $=id=>document.getElementById(id);
+const all=(q,n=document)=>Array.from(n.querySelectorAll(q));
+const safe=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const read=k=>{try{return localStorage.getItem('hpc01:'+k)}catch{return null}};
+const save=(k,v)=>{try{localStorage.setItem('hpc01:'+k,v)}catch{}};
+const parts=JSON.parse($('catalog').textContent);
+const chapters=parts.flatMap(p=>p.items);
+const qTitle=c=>safe(c.id+'  '+c.title);
+const caption=p=>p.id+'　'+p.title;
+const popup=$('popup');
+function hideSide(){document.body.classList.remove('open')}
+$('menu').onclick=()=>document.body.classList.toggle('open');
+$('shade').onclick=hideSide;
+all('#compact a').forEach(a=>a.onclick=hideSide);
+$('tree').innerHTML=parts.map((p,i)=>'<details '+(!i?'open':'')+'><summary><span>'+p.id+'</span>'+safe(p.title)+'</summary>'+
+  p.items.map(c=>'<button data-open="'+c.id+'" '+(c.id==='01'?'class="current" aria-current="page"':'')+'>'+qTitle(c)+(c.id==='01'?'':'<small>提纲</small>')+'</button>').join('')+'</details>').join('');
+$('expand').onclick=()=>{
+  const open=$('expand').textContent==='展开全部';
+  all('#tree details').forEach(d=>d.open=open);
+  $('expand').textContent=open?'收起全部':'展开全部';
+};
+function show(name,html){
+  hideSide();
+  $('caption').textContent=name;
+  $('pane').innerHTML=html;
+  if(!popup.open)popup.showModal();
+  $('pane').scrollTop=0;
+}
+function jump(id){
+  if(popup.open)popup.close();
+  hideSide();
+  location.hash=id;
+  $(id).scrollIntoView();
+}
+$('close').onclick=()=>popup.close();
+popup.onclick=e=>{if(e.target===popup)popup.close()};
+function outline(){
+  show('全书大纲 · 12 篇 / 60 章 / 6 份附录',parts.map(p=>'<h3>'+safe(caption(p))+'</h3>'+
+    p.items.map(c=>'<button class="result" data-open="'+c.id+'"><b>'+qTitle(c)+'</b><small>'+(c.id==='01'?'可阅读':'提纲')+'</small><div>'+safe(c.topics)+'</div></button>').join('')+(p.project?'<p>篇末工程　'+safe(p.project)+'</p>':'')).join(''));
+}
+$('outline').onclick=outline;
+$('guide').onclick=()=>show('编写指南','<div class="guide">'+window.guide.split('\n').map(l=>l.startsWith('#')?'<h3>'+safe(l.replace(/^#+ /,''))+'</h3>':'<p>'+safe(l)+'</p>').join('')+'</div>');
+document.addEventListener('click',e=>{
+  const btn=e.target.closest('[data-open],[data-jump],[data-copy]');
+  if(!btn)return;
+  if(btn.dataset.jump)return jump(btn.dataset.jump);
+  if(btn.dataset.copy)return copy(btn);
+  const c=chapters.find(c=>c.id===btn.dataset.open);
+  if(c.id==='01')return jump('top');
+  const p=parts.find(p=>p.items.includes(c));
+  show(caption(p),'<div class="over">章节提纲 · 正文待写</div><h2>'+qTitle(c)+'</h2><p>'+safe(c.topics)+'</p>'+(p.project?'<div class="note"><b>本篇综合项目</b>'+safe(p.project)+'</div>':'')+'<button class="solid" data-open="01">阅读第一章</button> <button id="backlist">全书大纲</button>');
+  $('backlist').onclick=outline;
+});
+async function copy(btn){
+  const target=$(btn.dataset.copy), str=target.textContent, old=btn.textContent;
+  try{await navigator.clipboard.writeText(str);btn.textContent='已复制'}
+  catch{
+    const r=document.createRange();r.selectNodeContents(target);
+    getSelection().removeAllRanges();getSelection().addRange(r);
+    btn.textContent=document.execCommand('copy')?'已复制':'已选中，请复制';
+  }
+  setTimeout(()=>btn.textContent=old,1600);
+}
+const sections=all('main section');
+const passages=sections.flatMap((s,i)=>all('p,h3,li,pre,summary,.katex-display',s).map(el=>{
+  const t=el.cloneNode(true);
+  all('.katex-html',t).forEach(x=>x.remove());
+  return {id:s.id,label:'1.'+(i+1)+'  '+s.querySelector('h2').textContent,text:t.textContent.replace(/\s+/g,' ')};
+}));
+function find(){
+  show('搜索正文、源代码和全书提纲','<input id="query" placeholder="试试 补码、ripple 或 Highway" aria-label="关键字"><div id="hits"></div>');
+  const input=$('query');input.focus();
+  input.oninput=()=>{
+    const q=input.value.trim().toLowerCase();
+    const hits=passages.filter(p=>q&&(p.text+' '+p.label).toLowerCase().includes(q));
+    const items=chapters.filter(c=>!q||(c.id+c.title+c.topics).toLowerCase().includes(q));
+    $('hits').innerHTML=hits.slice(0,22).map(p=>{
+      const start=Math.max(0,p.text.toLowerCase().indexOf(q)-25);
+      return '<button class="result" data-jump="'+p.id+'"><b>'+safe(p.label)+'</b><div>'+safe(p.text.slice(start,start+95))+'</div></button>';
+    }).join('')+items.map(c=>'<button class="result" data-open="'+c.id+'">'+qTitle(c)+'<small>'+(c.id==='01'?'正文':'提纲')+'</small></button>').join('')||'<p>没有找到内容，请换一个关键词。</p>';
+  };
+  input.onkeydown=e=>{if(e.key==='Enter')$('hits').querySelector('button')?.click()};
+  input.oninput();
+}
+$('find').onclick=find;
+document.addEventListener('keydown',e=>{
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();find()}
+  if(e.key==='Escape')hideSide();
+});
+function theme(t){
+  document.documentElement.dataset.mode=t;
+  $('theme').title=t==='dark'?'切换浅色模式':'切换深色模式';
+  save('mode',t);
+}
+theme(read('mode')||'light');
+$('theme').onclick=()=>theme(read('mode')==='dark'||document.documentElement.dataset.mode==='dark'?'light':'dark');
+let size=Number(read('size'))||0;
+function font(){document.documentElement.style.setProperty('--body',[17,19,21,15][size]+'px')}
+font();
+$('font').onclick=()=>{size=(size+1)%4;font();save('size',size)};
+const last=Number(read('progress'));
+const maxScroll=()=>document.documentElement.scrollHeight-innerHeight;
+if(last>0.008&&!location.hash){
+  $('resume').hidden=false;
+  $('resume').textContent='续读至 '+Math.round(last*100)+'% →';
+  $('compactResume').hidden=false;
+  $('compactResume').textContent=$('resume').textContent;
+  $('compactResume').onclick=$('resume').onclick=()=>{hideSide();scrollTo(0,last*maxScroll());$('resume').hidden=$('compactResume').hidden=true};
+}
+let timer;
+function progress(){
+  const v=Math.min(1,Math.max(0,scrollY/Math.max(1,maxScroll())));
+  $('progress').style.width=v*100+'%';$('percent').textContent=Math.round(100*v)+'%';
+  document.querySelector('progress').value=v*100;
+  let idx=0;sections.forEach((s,i)=>{if(s.getBoundingClientRect().top<=125)idx=i});
+  all('#toc a').forEach((a,i)=>a.classList.toggle('active',i===idx));
+  return v;
+}
+addEventListener('scroll',()=>{const v=progress();clearTimeout(timer);timer=setTimeout(()=>save('progress',v),180)},{passive:true});
+addEventListener('pagehide',()=>{if(scrollY>0)save('progress',progress())});
+addEventListener('resize',progress);
+progress();
+
+// One byte, two decoding rules.
+let byte=128;
+function weights(){
+  $('weights').innerHTML=Array.from({length:8},(_,j)=>{
+    const k=7-j, b=(byte>>k)&1;
+    return '<button aria-label="翻转第 '+k+' 位" aria-pressed="'+!!b+'" data-index="'+k+'"><small>2<sup>'+k+'</sup></small><b>'+b+'</b></button>';
+  }).join('');
+  $('unsigned').textContent=byte;
+  $('signed').textContent=byte>=128?byte-256:byte;
+  $('hex').textContent='0x'+byte.toString(16).toUpperCase().padStart(2,'0');
+}
+$('weights').onclick=e=>{
+  const b=e.target.closest('button');if(!b)return;
+  const i=Number(b.dataset.index);byte^=1<<i;weights();
+  $('weights').children[7-i].focus({preventScroll:true});
+};
+$('restore').onclick=()=>{byte=128;weights()};weights();
+
+// All arithmetic stays exact up to 2^33. Use bitwise operators on single bits only.
+function trace(n,a,b){
+  const rows=[];let c=0,sum=0;
+  for(let i=0;i<n;i++){
+    const x=Math.floor(a/2**i)%2,y=Math.floor(b/2**i)%2;
+    const p=x^y,g=x&y,t=p&c,s=p^c,o=g|t;
+    sum+=s*2**i;
+    rows.push({a:x,b:y,c,p,g,t,s,o,sum});c=o;
+  }
+  return rows;
+}
+let n=8,rows=[],done=0,interval;
+function stop(){clearInterval(interval);interval=null;$('play').textContent=done===n?'▶ 重播':'▶ 播放'}
+function setCase(j){
+  const h=2**(n-1);
+  [$('a').value,$('b').value]=[[h-1,1],[2*h-1,1],[h,h],[3,2]][j];setup();
+}
+function setup(){
+  done=0;stop();
+  const m=2**n;
+  const a=$('a').valueAsNumber,b=$('b').valueAsNumber;
+  const valid=[a,b].every(x=>Number.isInteger(x)&&x>=0&&x<m);
+  $('a').max=$('b').max=m-1;
+  const dec=x=>x>=m/2?x-m:x;
+  $('domain').textContent=valid?'输入范围 0 至 '+(m-1)+'   ·   补码读法  ('+dec(a)+') + ('+dec(b)+')':'请输入 0 至 '+(m-1)+' 之间的整数';
+  $('domain').classList.toggle('invalid',!valid);
+  ['step','play','range','reset'].forEach(k=>$(k).disabled=!valid);
+  rows=valid?trace(n,a,b):[];
+  $('range').max=n;
+  draw();
+}
+function draw(){
+  const valid=rows.length>0;
+  $('range').value=done;$('count').textContent=done+' / '+n;
+  $('step').disabled=!valid||done===n;
+  document.querySelector('.circuit').hidden=!valid;
+  if(!valid){$('board').innerHTML=$('summary').textContent='';return}
+  const index=Math.max(0,done-1),r=rows[index];
+  $('board').innerHTML=[['位','i'],['A','a'],['B','b'],['进位入','c'],['和','s'],['进位出','o']].map(([name,key])=>
+    '<div class="bits"><b>'+name+'</b>'+rows.map((v,i)=>{
+      const visible=['a','b','i'].includes(key)||i<done;
+      return '<span class="'+(i===index?'here ':'')+(visible&&v[key]?'one':'')+'">'+(key==='i'?i:visible?v[key]:'·')+'</span>';
+    }).reverse().join('')+'</div>').join('');
+  const wrap=$('board').parentNode;
+  wrap.scrollLeft=Math.max(0,wrap.scrollWidth-(index+1)*($('board').offsetWidth-54)/n-wrap.clientWidth/2);
+  all('[data-bit]').forEach(path=>path.classList.toggle('hot',!!r[path.dataset.bit]));
+  for(const k of ['a','b','c','p','g','s','o'])$('wire'+k).textContent=k.toUpperCase()+'='+r[k];
+  $('explain').textContent=(done?'第 '+index+' 位':'预览第 0 位')+'　'+r.a+' + '+r.b+' + '+r.c+' = '+r.s+' + 2 × '+r.o+'　'+(r.g?'生成进位':r.p?'传播输入进位':'清除进位');
+  const sum=r.sum;
+  $('summary').textContent=done===n?'无符号 '+sum+'　补码 '+(sum>=2**(n-1)?sum-2**n:sum)+'　CF = '+r.o+'　OF = '+(r.c^r.o):done?'低 '+done+' 位的和为 '+sum+'，送往下一位的进位为 '+r.o+'。':'从右端第 0 位开始。高亮信号为 1，点号表示尚未计算。';
+}
+function tick(){done=Math.min(n,done+1);draw();if(done===n)stop()}
+$('play').onclick=()=>{
+  if(interval){stop();return}
+  if(done===n)done=0;
+  $('play').textContent='Ⅱ 暂停';interval=setInterval(tick,680);tick();
+};
+$('step').onclick=()=>{stop();tick()};
+$('reset').onclick=setup;
+$('range').oninput=()=>{done=Number($('range').value);stop();draw()};
+$('width').onchange=()=>{n=Number($('width').value);setCase(0)};
+$('a').oninput=$('b').oninput=setup;
+all('[data-case]').forEach(b=>b.onclick=()=>setCase(Number(b.dataset.case)));
+setup();
+const opts={
+  zig:['PowerShell，需将 Zig 加入 PATH','zig c++ -std=c++20 -Wall -Wextra -O2 examples/adder.cpp -o adder.exe\n.\\adder.exe\n.\\adder.exe 4294967295 1'],
+  msvc:['Visual Studio x64 开发者 PowerShell','cl /std:c++20 /EHsc /O2 /W4 examples\\adder.cpp /Fe:adder.exe\n.\\adder.exe\n.\\adder.exe 4294967295 1'],
+  gcc:['Linux 或 WSL，需安装 G++','g++ -std=c++20 -Wall -Wextra -O2 examples/adder.cpp -o adder\n./adder\n./adder 4294967295 1'],
+  clang:['Linux 或 macOS，需安装 Clang++','clang++ -std=c++20 -Wall -Wextra -O2 examples/adder.cpp -o adder\n./adder\n./adder 4294967295 1'],
+  cmake:['CMake 3.20+，需可用的 C++ 编译器','cmake -S . -B build -DCMAKE_BUILD_TYPE=Release\ncmake --build build --config Release\nctest --test-dir build -C Release -V']
+};
+all('[data-tool]').forEach(b=>b.onclick=()=>{
+  all('[data-tool]').forEach(x=>x.classList.toggle('active',x===b));
+  [$('terminal').textContent,$('commands').textContent]=opts[b.dataset.tool];
+});
+document.querySelector('[data-tool=zig]').click();

@@ -1,0 +1,9 @@
+n=8  127 + 1 -> 128  signed=-128  CF=0 OF=1  OK
+n=8  255 + 1 -> 0  signed=0  CF=1 OF=0  OK
+n=8  128 + 128 -> 0  signed=0  CF=1 OF=1  OK
+n=32  2147483647 + 1 -> 2147483648  signed=-2147483648  CF=0 OF=1  OK
+n=32  4294967295 + 1 -> 0  signed=0  CF=1 OF=0  OK
+PASS  all 65536 pairs (8-bit)
+PASS  64 boundary pairs (32-bit)
+PASS  100000 deterministic pairs (32-bit, seed=42)
+promoted=256  narrowed=0
