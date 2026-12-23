@@ -11,12 +11,13 @@
 | [02A 汇编入门](index.html#ch02A) | 逐条交换 BGRA 通道，检查 PCM16 的符号扩展 |
 | [02B 汇编分支](index.html#ch02B) | 输入一段日志，观察 CMP、条件跳转与 UTF-8 字节偏移 |
 | [02C 汇编调用](index.html#ch02C) | 追踪调用栈，在本地导出截止到最后一个 LF 的日志副本 |
+| [03 数值误差与稳定性](index.html#ch03) | 重排归约树、比较路程差、单步追踪 Kahan、分析方差、[一亿项求和](index.html#many-lab) |
 
 只想阅读，下载 `modern-hpc-book.html` 后双击打开。需要编译实验，下载完整 ZIP 并解压，双击其中的 [index.html](index.html)。两种方式都无需服务、网络或 Node。用 Ctrl+K 搜索正文与代码。字号、主题与分章阅读位置使用浏览器本地存储，禁用存储或更改路径可能无法续读。
 
-已开放的五章均有代码附录。点击代码块旁的「逐行解读」，或从章首进入。可按函数跳转、点击行号定位、切换「只看代码」，也可用「回到原文」对照完整程序。Ctrl+K 同时搜索解读。
+已开放的六章均有代码附录。点击代码块旁的「逐行解读」，或从章首进入。可按函数跳转、点击行号定位、切换「只看代码」，也可用「回到原文」对照完整程序。Ctrl+K 同时搜索解读。
 
-第三章起和数学附录目前提供提纲。参阅 [全书大纲](docs/OUTLINE.md) 和 [编写指南](docs/GUIDE.md)。
+第四章起和数学附录目前提供提纲。参阅 [全书大纲](docs/OUTLINE.md) 和 [编写指南](docs/GUIDE.md)。
 
 ## 第一篇的汇编实战
 
@@ -53,7 +54,16 @@ Linux 或 WSL 可用 g++ -std=c++20 -O2 examples/adder.cpp -o adder 和 ./adder�
 
 Linux 可将 zig c++ 换成 g++，运行 ./float32.exe。MSVC 使用 /std:c++20 /EHsc /O2 /fp:strict。避免 fast-math 和自动融合乘加。
 
+第三章 [stability.cpp](examples/stability.cpp) 比较顺序、配对、Kahan 和双精度累加。默认运行小规模反例和前缀检查，`--full` 额外计算一亿个 1 和一亿个 0.1f。[telemetry.cpp](examples/telemetry.cpp) 复现时间戳差分、微小路径增量与传感器方差。参阅[配套逐行解读](index.html#code03)。
+
+    zig c++ -std=c++20 -Wall -Wextra -O2 -fno-fast-math -ffp-contract=off examples/stability.cpp -o stability.exe
+    .\stability.exe --full
+    zig c++ -std=c++20 -Wall -Wextra -O2 -fno-fast-math -ffp-contract=off examples/telemetry.cpp -o telemetry.exe
+    .\telemetry.exe
+
 ## 实测记录
+
+第三章在 Intel Core Ultra 9 285H 上使用下面的 Windows Zig 工具链，启用 `-fno-fast-math -ffp-contract=off`。参阅[一亿项求和结果](results/stability.txt)、[工程案例结果](results/telemetry.txt)和 [Kahan 单步汇编](results/kahan.s)。汇编由本章的 `-S -masm=intel` 命令生成，仅保留函数入口和实际指令。浏览器实验用 Math.fround 模拟单精度舍入，分批更新状态。未进行性能计时。
 
 第二章在 Intel Core Ultra 9 285H 上使用下述 Windows Zig 工具链，额外启用 `-ffp-contract=off -mfma`。查看 [运行输出](results/float32.txt) 和 [乘加汇编](results/float32.s)。以默认目标重新构建也通过了检查。未进行计时。
 

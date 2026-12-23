@@ -20,7 +20,7 @@ const source=path=>read(path).split('\n').map(l=>{
   return esc(l).replace(/\b(constexpr|return|static_assert|for|unsigned|template|bool|auto|if|int|void|using|struct|const|int64_t|uint32_t|char|false|true|include)\b/g,'<span class="kw">$1</span>');
 }).join('\n');
 let num=0;
-const body=[['01','01-lab'],['02','02-lab'],['02A'],['02B'],['02C']].map(names=>{
+const body=[['01','01-lab'],['02','02-lab'],['02A'],['02B'],['02C'],['03','03-lab']].map(names=>{
  const id=names[0];
  const content=names.map(name=>read('chapters/'+name+'.html')).join('\n');
  return '<article id="ch'+id+'" data-chapter="'+id+'"'+(id==='01'?'':' hidden')+'>\n'+content+'\n</article>';
@@ -31,6 +31,7 @@ const body=[['01','01-lab'],['02','02-lab'],['02A'],['02B'],['02C']].map(names=>
    return katex.renderToString((d||i).replaceAll('&lt;','<').replaceAll('&gt;','>'),{displayMode:!!d,throwOnError:true});
  })
  .replace(/@@EXAMPLE:([\w]+\.(?:s|cpp))@@/g,(_,file)=>file.endsWith('.s')?esc(read('examples/'+file)):source('examples/'+file))
+ .replace(/@@RESULT:([\w]+\.(?:s|txt))@@/g,(_,file)=>esc(read('results/'+file)))
  .replace('@@CPP@@',()=>source('examples/adder.cpp'))
  .replace('@@FLOAT_CPP@@',()=>source('examples/float32.cpp'))
  .replace('@@FLOAT_OUT@@',()=>esc(read('results/float32.txt')))

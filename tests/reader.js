@@ -59,7 +59,7 @@
   check(!$('ch02').hidden&&$('ch01').hidden,'cross chapter search');
   await navigate(()=>click('read-floatSource'));
   check(!$('code02').hidden&&$('ch02').hidden&&$('codeToc').textContent.includes('round_shift'),'chapter appendix');
-  for(const id of ['source','checked','floatSource','channelsAsm','channelsCpp','lfAsm','lfCpp','prefixAsm','cutCpp']){
+  for(const id of ['source','checked','floatSource','channelsAsm','channelsCpp','lfAsm','lfCpp','prefixAsm','cutCpp','stabilityCpp','kahanAsm','telemetryCpp']){
     const lines=$(id).textContent.split('\n');
     check(all('[data-block="'+id+'"] .pair').length===lines.filter(l=>l.trim()).length,id+' coverage');
     lines.forEach((line,i)=>{
@@ -112,6 +112,29 @@
   click('cutSample');
   check(!$('cutDownload').disabled&&$('cutInfo').textContent.includes('舍弃 1 字节'),'local export');
   check(document.documentElement.scrollWidth<=innerWidth+1,'assembly overflow');
+  await navigate(()=>document.querySelector('#tree [data-open="03"]').click());
+  check(!$('ch03').hidden&&$('toc').textContent.includes('3.11'),'chapter 3');
+  check(document.documentElement.scrollWidth<=innerWidth+1,'stability overflow');
+  const tree=()=>$('sumTree').querySelector('.tree-root').textContent.trim();
+  check(tree().endsWith('0'),'pair cancellation');
+  $('sumOrder').value='cancel';$('sumOrder').onchange();
+  check(tree().endsWith('2'),'regrouped sum');
+  click('orderReset');
+  $('gapExp').value=1;$('gapExp').oninput();
+  check($('gapWhy').textContent.includes('大于 1'),'well separated');
+  click('gapReset');check($('gapWhy').textContent.includes('舍回 1'),'lost square');
+  click('compNext');check($('compWhy').textContent.includes('偏差为 0'),'compensation');
+  $('noiseType').value='32';$('noiseType').onchange();
+  check($('noiseWhy').textContent.includes('存储时'),'input noise lost');
+  click('noiseReset');
+  click('repeatRun');click('repeatRun');
+  check($('repeatRun').textContent==='继续'&&$('repeatProgress').value>0,'pause reduction');
+  click('repeatReset');
+  await navigate(()=>click('read-stabilityCpp'));
+  check(!$('code03').hidden&&location.hash==='#step-source','stability appendix');
+  await navigate(()=>jump('step-asm'));
+  await navigate(()=>$('code03').querySelector('.origin').click());
+  check(!$('ch03').hidden&&location.hash==='#block-kahanAsm','return to assembly');
   await navigate(()=>jump('top'));
   document.title='TEST_PASS';
   if(previewLab){for(let i=0;i<4;i++)click('step');$('lab').scrollIntoView()}

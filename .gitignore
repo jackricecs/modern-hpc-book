@@ -8,6 +8,9 @@
 *.o
 /adder
 /float32
+/stability
+/telemetry
+/stability.s
 /adder.s
 /zig-cache/
 .zig-cache/

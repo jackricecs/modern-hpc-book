@@ -186,7 +186,7 @@ function route(){
 function progress(){
   const v=Math.min(1,Math.max(0,scrollY/Math.max(1,maxScroll())));
   $('progress').style.width=v*100+'%';$('percent').textContent=Math.round(100*v)+'%';
-  document.querySelector('progress').value=v*100;
+  document.querySelector('.right progress').value=v*100;
   let idx=0;sections.forEach((s,i)=>{if(s.getBoundingClientRect().top<=(walkTools?175:125))idx=i});
   if(!walkTools)all('#toc a').forEach((a,i)=>a.classList.toggle('active',i===idx));
   else if(activeWalk!==sections[idx]){
@@ -301,4 +301,5 @@ all('[data-tool]').forEach(b=>b.onclick=()=>{
 });
 document.querySelector('[data-tool=zig]').click();
 initAssembly();
+initStability();
 route();

@@ -1,0 +1,239 @@
+<header class="hero">
+<div class="eyebrow"><b>CHAPTER 03</b><i></i>第一篇 · 数字的数学本质与计算机表示</div>
+<h1>数值误差与稳定性</h1>
+<p>同一批数据，从左往右加得到 1，分两组求和得到 0，纸笔验算却是 2。三个答案之间的差距，能追溯到哪一次舍入？</p>
+<div class="meta"><span>11 节</span><span>5 个交互实验</span><span>C++20 与 x86-64</span><a href="#code03">附录 · 代码逐行解读 →</a></div>
+</header>
+<section id="order-lab">
+<h2>换一棵归约树，答案就变了</h2>
+<p>想象四个计算任务各自产生一个带符号的梯度分量。优化器要把它们相加，再决定这一维的更新量。为了能逐位核对，先构造一组极端的测试数据 $[A,1,-A,1]$，其中 $A=2^{25}$。四个输入都能用 binary32 精确表示。按实数算，两个大数抵消，剩下 2。</p>
+<p>把一批输入合成一个值的过程叫<strong>归约</strong>。图中第一行是输入，每两条线汇合的地方做一次加法，再把结果传到下一层。沿着线读到最下方，就得到了这棵归约树的结果。</p>
+<div class="lab opening numerical" id="orderDemo">
+<div class="over">实验 01　给四个输入换个顺序</div>
+<div class="num-controls"><label>排列<select id="sumOrder"><option value="mixed">A，1，−A，1</option><option value="cancel">大数先抵消</option><option value="small">两个小数在前</option></select></label><button id="orderReset">复位</button></div>
+<label class="num-slider">A = 2 的 <output id="orderPower">25</output> 次方<input type="range" id="orderExp" min="22" max="28" value="25" aria-label="大数的二进制指数"></label>
+<div id="sumTree" aria-label="两两归约的输入、中间结果和最终结果"></div>
+<div class="num-results" id="orderResults" aria-live="polite"></div>
+<div class="num-message" id="orderWhy"></div>
+</div>
+<h3>从最后一个有效位解释 0、1 和 2</h3>
+<p>记 $\operatorname{fl}(z)$ 为把实数 $z$ 舍入到目标格式，默认取最近值，中点取偶。回到<a href="#rounding">第二章的数轴</a>，binary32 有 24 位有效数字。$2^{25}$ 上方相邻间隔是 $2^{25-23}=4$，下方属于前一个区间，间隔只有 2。画出附近三个刻度。</p>
+$$A-2\quad\longleftrightarrow\quad A\quad\longleftrightarrow\quad A+4.$$
+<p>加 1 落在右侧四分之一步，舍回 $A$。对 $-A+1$，利用关于原点的对称性，先看 $A-1$。它恰好在 $A-2$ 和 $A$ 中间。前者的有效数末位是 1，后者是 0，因此中点也选 $A$。用这两条事实逐层代入。</p>
+$$\begin{aligned}
+s_{\rm serial}&=\operatorname{fl}\big(\operatorname{fl}(\operatorname{fl}(A+1)-A)+1\big)\\
+&=\operatorname{fl}(\operatorname{fl}(A-A)+1)=1,\\
+s_{\rm pair}&=\operatorname{fl}\big(\operatorname{fl}(A+1)+\operatorname{fl}(-A+1)\big)\\
+&=\operatorname{fl}(A-A)=0,\\
+s_{\rm regroup}&=\operatorname{fl}\big(\operatorname{fl}(A-A)+\operatorname{fl}(1+1)\big)=2.
+\end{aligned}$$
+<p>把指数调到 24。此时 $A$ 下方的间隔变成 1，$-A+1$ 突然能精确存下了。先预测树的右支会变成什么，再看结果。这个例子也解释了为什么固定随机种子以后，换一套分块方式仍可能得到不同的梯度。</p>
+<aside class="note"><b>本章的计算约定</b>先区分精确的数学输入、落入存储格式的输入、程序算出的结果。除非另有说明，分析采用二进制最近偶数舍入，每个指定操作独立舍入，排除溢出、非有限输入和会破坏相对误差模型的下溢。本章用到绝对值、等比级数和一阶导数，汇编部分可以第二遍再读。</aside>
+</section>
+
+<section id="error-metrics">
+<h2>从时间戳开始量误差</h2>
+<p>一次请求在服务器上的起止时间由整数微秒给出。开始时 $t_0=1\,700\,000\,000\,000\,000$，结束时 $t_1=t_0+1000$。监控面板应显示 1 毫秒，却显示 0。先用两种算法重建现场。</p>
+<ol>
+<li>把每个时间戳除以一百万转成秒，再分别存成 float，最后相减。绝对时间在 $[2^{30},2^{31})$ 秒，刻度间距为 $2^{30-23}=128$ 秒。这里起点恰好是 128 的整数倍，增加 0.001 秒没有跨过半步，两个时间戳落在同一格。</li>
+<li>在能容纳差值的整数类型中先减，得到 1000 微秒，再以 double 换算为秒。此时转换的数值只和持续时间有关。若日志已经只保留了前一种 float 秒数，再转 double 也找不回那一毫秒。</li>
+</ol>
+<p>设参考值 $y$、计算值 $\widehat y$ 都有限，先保留有方向的误差 $e=\widehat y-y$。判断大小时使用</p>
+$$E_{\rm abs}=|e|,\qquad E_{\rm rel}=\frac{|e|}{|y|}\quad(y\ne0).$$
+<p>上例的绝对误差为 0.001 秒，相对误差为 1，即 100%。若把单位换成微秒，绝对误差变成 1000，相对误差不变。若参考值本来就是 0，分母消失，就应报告有单位的绝对误差。把分母换成任意小常数会悄悄改变判定规则。</p>
+<h3>回归测试应该用多大的容差</h3>
+<p>例如，某个延迟估计器允许 2 微秒的固定采样误差，另允许读数的 0.1% 作为比例误差。如果总偏差可以分解为 $e=e_a+e_r$，且 $|e_a|\le a$、$|e_r|\le r|y|$，三角不等式给出</p>
+$$|\widehat y-y|\le |e_a|+|e_r|\le a+r|y|.$$
+<p>这是一条有参考值的非对称判据。$y=1\,000$ 微秒时容差为 $2+0.001\times1000=3$ 微秒，测到 0 显然不合格。$y=0$ 时仍允许 2 微秒。这里的数字是示例项目的假定需求，实际阈值要来自仪器分辨率、误差分析和业务允许的偏差。</p>
+<h3>一次舍入的相对误差从哪里来</h3>
+<p>在精度为 $p$ 的二进制格式里，若 $2^e\le |z|&lt;2^{e+1}$ 落在正常范围，最近舍入偏差至多为半个间距。对非零 $z$ 定义 $\delta=(\operatorname{fl}(z)-z)/z$，便有</p>
+$$\begin{aligned}
+|\operatorname{fl}(z)-z|&\le\tfrac12\,2^{e-(p-1)}=2^{e-p},\\
+|\delta|&\le 2^{e-p}/2^e=2^{-p}=u,\\
+\operatorname{fl}(z)&=z(1+\delta).
+\end{aligned}$$
+<p>$u$ 叫单位舍入误差，binary32 为 $2^{-24}$，binary64 为 $2^{-53}$。从 1 到下一个更大浮点数的间距是 $2u$。若精确结果为零且计算也为零，可以取 $\delta=0$。在次正规区间，间距固定，binary32 渐进下溢时单次最近舍入的绝对误差至多为 $2^{-150}$，不能继续用同一个相对界。</p>
+</section>
+
+<section id="conditioning">
+<h2>问题有多敏感，算法有多稳定</h2>
+<p>设工程上想算 $f(x)$，采集或存储把输入变成 $\widetilde x$，程序给出 $\widehat y$。加减同一个中间值，便把误差来源分开。</p>
+$$\widehat y-f(x)=\underbrace{\widehat y-f(\widetilde x)}_{\text{计算误差}}+\underbrace{f(\widetilde x)-f(x)}_{\text{输入误差的影响}}.$$
+<p>两项可以同号，也可以偶然抵消。时间戳例子中，两份已存的 float 完全相等，减法精确得到零。偏差在减法开始之前就出现了。要估计输入误差如何传到输出，用到条件数。</p>
+<h3>标量条件数的推导</h3>
+<p>取 $x\ne0$ 且 $f(x)\ne0$，令相对扰动为 $\eta$，即 $\Delta x=x\eta$。若函数在附近二阶连续可微，泰勒展开给出</p>
+$$\begin{aligned}
+f(x+x\eta)-f(x)&=f'(x)x\eta+O(\eta^2),\\
+\frac{f(x+x\eta)-f(x)}{f(x)}
+&=\frac{xf'(x)}{f(x)}\eta+O(\eta^2),\\
+\kappa_{\rm rel}(x)&=\lim_{\eta\to 0}\frac{|f(x+x\eta)-f(x)|}{|f(x)|\,|\eta|}
+=\left|\frac{x f'(x)}{f(x)}\right|.
+\end{aligned}$$
+<p>这里 $O(\eta^2)$ 表示扰动足够小时，余项的绝对值至多是某个常数乘 $|\eta|^2$。当 $f(x)=\sqrt{x}$ 且 $x&gt;0$ 时，$f'(x)=1/(2\sqrt{x})$，代入得到 $\kappa=1/2$。输入相对变化很小，输出相对变化约为它的一半。对于接近零的输出，直接看绝对敏感度 $|f'(x)|$ 往往更合适。</p>
+<h3>求和的条件数可以精确算出</h3>
+<p>写 $S=\sum_i x_i$，$B=\sum_i|x_i|$。假定各分量可独立变化，$|\Delta x_i|\le\varepsilon|x_i|$。线性求和没有泰勒余项，直接得到</p>
+$$|\Delta S|=\left|\sum_i\Delta x_i\right|\le\sum_i|\Delta x_i|\le\varepsilon B.$$
+<p>让每个扰动都取正向极值 $\Delta x_i=\varepsilon|x_i|$ 就取到等号。因此当 $S\ne0$ 时，最坏相对放大倍数恰为</p>
+$$\boxed{\kappa_{\rm sum}=\frac{B}{|S|}}.$$
+<p>同号非零数据的条件数为 1。章首四个分量给出 $B=2A+2$、$S=2$，所以 $\kappa=A+1$。这说明输入稍作改变，和就可能相对变化很大。原例输入全部精确，实际偏差来自计算的舍入。条件数描述潜在放大能力，单靠它无法预测某一次计算的误差。</p>
+<p>减法可以看成 $a+(-b)$，相应条件数为 $(|a|+|b|)/|a-b|$。两个绝对时间接近 $1.7\times10^9$ 秒，差仅 $10^{-3}$ 秒，放大倍数约 $3.4\times10^{12}$。若误差是同一时钟给两端加了完全相同的常数，它又会严格相消。可见条件数必须连同允许的扰动方式一起解释。</p>
+<h3>把一个错误答案反推回输入</h3>
+<p>前向误差问“答案差了多少”。后向误差问“要改动多小的输入，才能让当前答案成为精确解”。以实际送入算法的 $x_i$ 为基准，设 $B&gt;0$，计算值为 $\widehat S$。在刚才的逐分量相对扰动模型下，记最小可行扰动上限为 $\eta_*$。</p>
+$$\begin{aligned}
+|\widehat S-S|&=\left|\sum_i\Delta x_i\right|\le\eta_* B,\\
+\Delta x_i&=\frac{\widehat S-S}{B}|x_i|
+\quad\Longrightarrow\quad \sum_i\Delta x_i=\widehat S-S,\\
+\eta_*&=\frac{|\widehat S-S|}{B},\qquad
+\frac{|\widehat S-S|}{|S|}=\kappa_{\rm sum}\eta_* \quad(S\ne0).
+\end{aligned}$$
+<p>第一行给出任何解释都必须付出的最小代价，第二行构造了恰好达到它的扰动。零分量保持不动。章首配对结果为 0，前向相对误差为 1，却只需要 $1/(2^{25}+1)$ 量级的后向扰动。一个后向稳定的算法通常能把结果解释为对轻微扰动输入的精确求解，扰动上界要说明问题规模和精度。即使这条保证成立，病态问题仍可能有很大的前向误差。</p>
+</section>
+
+<section id="gap-lab">
+<h2>消去误差：测量一段很小的路程差</h2>
+<p>测距程序要估算侧向偏移 $H$ 让长度为 $L&gt;0$ 的直线路径增加了多少。先按 $L$ 归一化，令 $h=H/L$，则增加量是 $L\,g(h)$。如果直接计算两条很接近的长度再相减，先前的微小误差会暴露出来。</p>
+$$g(h)=\sqrt{1+h^2}-1.$$
+<p>先检查问题本身。写 $r=\sqrt{1+h^2}$，就有 $g'=h/r$。对 $h\ne0$，利用 $h^2=r^2-1=(r-1)(r+1)$，可把条件数直接化简为</p>
+$$\kappa_g(h)=\frac{h^2}{r(r-1)}=\frac{r+1}{r}=1+\frac1r\le2.$$
+<p>这说明已知 $h$ 时问题并不敏感。换一种算法，在分子和分母同时乘以共轭项，就能保留微小的增量。</p>
+$$r-1=\frac{(r-1)(r+1)}{r+1}=\frac{r^2-1}{r+1}=\frac{h^2}{\sqrt{1+h^2}+1}.$$
+<div class="lab numerical" id="gapDemo">
+<div class="bar"><div class="over">实验 02　两种等价写法的相对误差</div><button id="gapReset">复位</button></div>
+<label class="num-slider"><span>h = 2<sup>−<output id="gapPower">12</output></sup></span><input id="gapExp" type="range" min="1" max="24" value="12" aria-label="偏移比例的负指数"></label>
+<svg id="gapChart" viewBox="0 0 540 205" role="img" aria-label="直接相减和有理化的相对误差随偏移变化的对数图"></svg>
+<div class="num-key"><span>直接相减</span><span>有理化</span><small>横轴为 k（h = 2⁻ᵏ），纵轴为相对误差。低于 10⁻¹⁶ 的点贴底。</small></div>
+<div class="num-results" id="gapValues"></div><div class="num-message" role="status" id="gapWhy"></div>
+</div>
+<h3>把实验停在 $h=2^{-12}$</h3>
+<p>平方得到 $2^{-24}$，恰好是 1 上方一个 binary32 间距的一半。中点取偶使 $1+2^{-24}$ 先变成 1，开方后仍是 1，最后相减只剩 0。有理化路径也用了舍入后的半径 1，但只把它放进分母，返回 $2^{-25}$。</p>
+<p>这条近似到底差了多少？此例分子、分母 2 和最后的商都可精确表示，因此能直接算出相对误差。</p>
+$$\frac{h^2/2-g(h)}{g(h)}=\frac{r+1}{2}-1=\frac{r-1}{2}=\frac{h^2}{2(r+1)}\le\frac{h^2}{4}=2^{-26}.$$
+<p>直接相减的相对误差却是 1。更一般地，若已经得到近似半径 $\widehat r=r(1+\delta)$，即使最后减法完全精确，差值的相对误差仍有 $|\delta|r/(r-1)$，当 $h$ 很小时约为 $2|\delta|/h^2$。这就是灾难性消去。实验逐步舍入到 binary32，以 binary64 的有理化结果作参考。适用范围是图中的小偏移，极大或极小量还要检查平方的上溢或下溢。</p>
+<aside class="note"><b>相同现象也出现在滤波器里</b>一阶平滑的更新权重常写为 $1-e^{-z}$，其中 $z=\Delta t/\tau&gt;0$。当采样间隔远小于时间常数，指数结果可能先被舍入成 1。利用 $e^{-z}-1=-z+z^2/2-\cdots$，可调用 <code>-std::expm1(-z)</code> 直接求小差值。检查时在接近零的一段比较权重与 $z$ 的比值，它应趋近 1。</aside>
+</section>
+
+<section id="tree-bound">
+<h2>一百次加法的误差怎样传下去</h2>
+<p>从这里开始，$x_i$ 指已经存入目标格式的数。先把计算过程拆到只剩三项。第一项直接赋值，每次加法给结果引入一个独立编号的相对误差。编号只用于追踪位置，不假设误差在统计上独立。</p>
+$$\begin{aligned}
+\widehat s_2&=(x_1+x_2)(1+\delta_2),\\
+\widehat s_3&=(\widehat s_2+x_3)(1+\delta_3)\\
+&=x_1(1+\delta_2)(1+\delta_3)+x_2(1+\delta_2)(1+\delta_3)+x_3(1+\delta_3).
+\end{aligned}$$
+<p>第一项和第二项都经历两次舍入，第三项只经历一次。每加入一层，原来所有项都多乘一个因子。对任意二叉加法树，从叶子 $i$ 走到根，经过的内部节点集合记为 $P_i$，路径长度为 $d_i$。对每个子树重复上面的分配律，就得到精确的代数表达式</p>
+$$\widehat S=\sum_{i=1}^n x_i\prod_{j\in P_i}(1+\delta_j).$$
+<h3>第一步　把一串小因子合成一个误差</h3>
+<p>令 $|\delta_j|\le u$，先展开乘积，去掉常数项 1。所有含 k 个误差因子的项共有 $\binom dk$ 个。逐项取绝对值，再用 $\binom dk\le d^k$，可将有限和放大成等比级数。最后一步要求 $du&lt;1$。</p>
+$$\begin{aligned}
+\left|\prod_{j=1}^d(1+\delta_j)-1\right|
+&\le\sum_{k=1}^d\binom dk u^k=(1+u)^d-1\\
+&\le\sum_{k=1}^d(du)^k
+\le\sum_{k=1}^{\infty}(du)^k
+=\frac{du}{1-du}\equiv\gamma_d.
+\end{aligned}$$
+<p>对空路径取 $\gamma_0=0$。分母中的 $1-du$ 保留了高次项的影响。只写 $du$ 会丢掉这些项，它是小 $du$ 时的一阶近似。</p>
+<h3>第二步　把各条路径的误差加起来</h3>
+<p>令 $D=\max_i d_i$，把路径乘积写成 $1+\theta_i$。由于 $\gamma_d$ 随 $d$ 单调增加，若 $Du&lt;1$，则有</p>
+$$\begin{aligned}
+\widehat S&=\sum_i x_i(1+\theta_i),\qquad |\theta_i|\le\gamma_{d_i}\le\gamma_D,\\
+|\widehat S-S|&=\left|\sum_i x_i\theta_i\right|
+\le\sum_i|x_i|\gamma_{d_i}\le\gamma_D B,\\
+\frac{|\widehat S-S|}{|S|}&\le\gamma_D\kappa_{\rm sum}\qquad(S\ne0).
+\end{aligned}$$
+<p>第一行本身就是一种后向解释。每个叶子仿佛被稍微改动过，后面做的是精确求和。最后一行同时出现树的深度和数据的条件数。换树可以改变前者，重排同一批数不会改变后者。</p>
+<h3>第三步　计算实际的树高</h3>
+<div class="scroll"><table><thead><tr><th>合并方式</th><th>最长路径 D</th><th>一百次加法，101 项</th></tr></thead><tbody>
+<tr><td>从左到右累加</td><td>$n-1$</td><td>100</td></tr>
+<tr><td>每层两两合并，落单上移</td><td>$\lceil\log_2 n\rceil$</td><td>7</td></tr>
+<tr><td>每块至多 b 项串行，块间平衡合并</td><td>至多 $b-1+\lceil\log_2\lceil n/b\rceil\rceil$</td><td>b = 8 时至多 11</td></tr>
+</tbody></table></div>
+<p>两两合并后节点个数从 $n$ 变为 $\lceil n/2\rceil$。反复合并 $k$ 次得到 $\lceil n/2^k\rceil$，使它等于 1 的最小 $k$ 就是 $\lceil\log_2 n\rceil$。分块时先在叶子到块根的路径上花至多 $b-1$ 步，再沿块根向上走。只要每次合并将活跃节点减少一个，三种方法的有效加法总数都是 $n-1$。</p>
+<p>一亿项 binary32 串行求和时，$(n-1)u\approx5.96$，上面等比级数那一步已经不成立，不能把负分母代入。配对树只需 27 层，$\gamma_{27}\approx1.61\times10^{-6}$。若输入全是 1，绝对误差上界约 161，实际却可以为 0。上界只说明允许有多坏。</p>
+<h3>并行训练为什么难以逐位复现</h3>
+<p>假设四张卡各返回章首的一个梯度分量。让相邻编号先相加就得到 0，让大数先抵消就得到 2。两棵树高度都为 2，差别来自每个节点的舍入方向。即使每条原子加法都正确，若到达顺序不固定，仍可能对应多种串行顺序。</p>
+<p>复现问题时，先保存同一批输入的位串，固定分块、块内顺序、合并顺序和累加类型，再记录每层部分和，找出第一个不一致的节点。若需要跨设备逐位相同，还要核对融合乘加、次正规数处理和编译器重排。固定一棵树有利于重复得到同一结果，但要另用高精度参考判断它是否准确。</p>
+<p>可对照 <a href="https://nhigham.com/wp-content/uploads/2023/10/high93s.pdf">Higham 的求和误差分析</a>，先看递归相加的展开，再看配对策略。带着“每个输入会通过多少个舍入点”的问题重画其中的树。</p>
+</section>
+
+<section id="kahan-lab">
+<h2>Kahan 补偿如何找回小增量</h2>
+<p>考虑仪表在一个大累计值之后连续收到很小的增量。每次都从左向右加，某个增量可能小到无法改变当前总数。能否记住“本次实际加进去的量”和“本来想加进去的量”之间的差，交给下一次运算？</p>
+<p>用 $s$ 存主和，$c$ 存补偿。两者从 0 开始。下面的符号约定是<strong>多加为正，少加为负</strong>，因此下一轮要减去 $c$。把四条赋值逐一对应到 <a href="#stabilityCpp-L10">C++ 源码</a>。</p>
+$$\begin{aligned}
+y_i&=\operatorname{fl}(x_i-c_{i-1})&&\text{校正输入},\\
+s_i&=\operatorname{fl}(s_{i-1}+y_i)&&\text{写入新和},\\
+z_i&=\operatorname{fl}(s_i-s_{i-1})&&\text{读回实际增量},\\
+c_i&=\operatorname{fl}(z_i-y_i)&&\text{估计本轮差额}.
+\end{aligned}$$
+<div class="lab numerical" id="compDemo">
+<div class="over">实验 03　追踪补偿量的去向</div>
+<div class="num-controls"><label>输入<select id="compCase"><option value="recover">2²⁴，1，−2²⁴，1</option><option value="miss">2²⁵，1，−2²⁵，1</option><option value="ones">2²⁴，1，1，1，1</option></select></label><button id="compReset">复位</button></div>
+<div id="compChips" class="num-chips"></div>
+<div id="compTrace"></div>
+<div class="num-message" id="compWhy" aria-live="polite"></div>
+<div class="num-controls"><button id="compPrev">上一步</button><button class="solid" id="compNext">下一步 →</button><output id="compCount"></output><a href="#step-source">对照源码 ↗</a></div>
+</div>
+<h3>为什么第三步决定成败</h3>
+<p>在两组交错输入中，第二步都是 $s_2=A$，实际增量为 0，本来想加 1，所以 $c_2=-1$。第三步要计算 $y_3=\operatorname{fl}(-A+1)$。当 $A=2^{24}$ 时它能精确表示，新和为 1，再加 1 得到 2。改成 $2^{25}$ 后，这个校正输入在写入 $y_3$ 时就舍回了 $-A$。第三步新和为零，第四步只留下 1。补偿项本身也受精度限制。</p>
+<h3>推导：为什么前面各轮的主加法误差会抵消</h3>
+<p>把四次舍入分别写成精确运算再加一个<strong>有符号的局部误差</strong>。为免和条件数混淆，以下 $S_i$ 表示前 i 项的精确和，$s_i$ 仍表示计算结果。</p>
+$$\begin{aligned}
+y_i&=x_i-c_{i-1}+a_i, &s_i&=s_{i-1}+y_i+b_i,\\
+z_i&=s_i-s_{i-1}+d_i, &c_i&=z_i-y_i+g_i.
+\end{aligned}$$
+<p>先将第二式代入第三式，得到 $z_i=y_i+b_i+d_i$。再代入第四式，得到 $c_i=b_i+d_i+g_i$。另一方面，前两式相加消去 $y_i$，再对 i 求和。</p>
+$$\begin{aligned}
+s_i-s_{i-1}-x_i&=a_i+b_i-c_{i-1},\\
+s_n-S_n&=\sum_{i=1}^n(a_i+b_i)-\sum_{i=1}^{n-1}c_i\\
+&=b_n+\sum_{i=1}^n a_i-\sum_{i=1}^{n-1}(d_i+g_i).
+\end{aligned}$$
+<p>到这里完全没有忽略高阶项。前 $n-1$ 个主加法误差不再单独累积，它们通过后续运算间接影响剩余项。最后一次主加法误差 $b_n$ 没有下一轮接手，仍然存在。</p>
+<p>再看一阶近似。固定输入和项数，让 $u$ 足够小。零阶时 $s_i=S_i$、$y_i=z_i=x_i$、$c_i=0$。对局部误差套用一次舍入界，$a_i$ 和 $d_i$ 的一阶大小各至多为 $u|x_i|$，因为这两步的精确操作结果在零阶都是 $x_i$。计算 $g_i$ 时被舍入的是 $b_i+d_i$，它已经是一阶小量，故 $g_i$ 从二阶开始。最后 $|b_n|$ 的一阶部分至多为 $u|S_n|$。由三角不等式得到一个保守估计</p>
+$$|s_n-S_n|\le u\left(|S_n|+2\sum_i |x_i|\right)+O(u^2)\le3uB+O(u^2).$$
+<p>这里余项中的系数可能依赖 n 和输入，不能把它当作任意长数据流的固定保证。更细的界可读 <a href="https://arxiv.org/pdf/2107.01604">Hallman 与 Ipsen，第 4 节</a>。编译时也必须保留语句间的舍入点。若允许把 $(s+y)-s$ 按实数恒等式重写为 $y$，补偿就会被化成零。</p>
+</section>
+
+<section id="stream-stats">
+<h2>传感器明明在抖，方差为什么为零</h2>
+<p>某个计数型传感器的四次读数围绕基线 $M$ 波动，偏移依次为 $-2,2,-1,1$。这里把四次读数看成完整总体，除以 4。精确均值是 $M$，总体方差是 $(4+4+1+1)/4=2.5$，和基线无关。</p>
+<p>为了只扫描一次文件，常见写法是同时累计和与平方和。将方差按定义展开，可以证明它在实数里成立。</p>
+$$\begin{aligned}
+\mu&=\frac1n\sum_i x_i,\\
+V&=\frac1n\sum_i(x_i-\mu)^2\\
+&=\frac1n\sum_i x_i^2-2\mu\underbrace{\frac1n\sum_i x_i}_{\mu}+\mu^2
+=\frac1n\sum_i x_i^2-\mu^2.
+\end{aligned}$$
+<p>取 $M=10^9$。binary64 足以精确存下这四个整数，可平方后到了 $10^{18}$ 量级，位于 $[2^{59},2^{60})$，间距已经是 $2^{59-52}=128$。即使精确的二阶原点矩 $10^{18}+2.5$ 只在最后舍入一次，也会和 $10^{18}$ 落在同一个刻度。再相减就得零。直接把负方差钳成零也会掩盖这种故障。</p>
+<div class="lab numerical" id="noiseDemo">
+<div class="over">实验 04　把同一组读数搬到更高的基线上</div>
+<div class="num-controls"><label>输入存储<select id="noiseType"><option value="64">binary64</option><option value="32">binary32</option></select></label><button id="noiseReset">复位</button></div>
+<label class="num-slider"><span>M = 10<sup><output id="noisePower">9</output></sup></span><input id="noiseExp" type="range" min="0" max="10" value="9" aria-label="传感器基线的十进制指数"></label>
+<div id="noiseSamples" class="num-chips"></div>
+<div class="num-results" id="noiseValues"></div>
+<div id="noiseWhy" class="num-message" role="status"></div>
+<small>上排显示存储后的读数减去基线。三种算法都使用 binary64 运算，原始设计方差为 2.5。</small>
+</div>
+<h3>允许读两遍时，先找一个离样本近的原点</h3>
+<p>任选常数 $K$，令 $r_i=x_i-K$。因为 $\bar r=\mu-K$，所以 $r_i-\bar r=x_i-\mu$。先用第一个读数作为 $K$，对小残差求均值，再扫描一次累计 $(r_i-\bar r)^2$。本例残差恰为 $0,4,1,3$，均值 2，整个过程可以在小数值附近完成。若数据写入 float 时四个读数就已相同，换原点必须提前到存储之前。</p>
+<h3>只读一遍时，推导 Welford 更新式</h3>
+<p>已有 $n-1$ 条数据，均值为 $\mu_{n-1}$，离均差平方和为 $M_{2,n-1}$。新来的样本是 $x_n$，令 $d=x_n-\mu_{n-1}$。从新总和除以新个数出发，先求均值的移动量。</p>
+$$\mu_n=\frac{(n-1)\mu_{n-1}+x_n}{n}=\mu_{n-1}+\frac dn.$$
+<p>每个旧样本到新均值的偏差都减少了 $d/n$。旧偏差相加为零，于是展开平方之后的交叉项消失。</p>
+$$\begin{aligned}
+\sum_{i&lt;n}(x_i-\mu_n)^2
+&=\sum_{i&lt;n}\left((x_i-\mu_{n-1})-\frac dn\right)^2\\
+&=M_{2,n-1}-\frac{2d}{n}\underbrace{\sum_{i&lt;n}(x_i-\mu_{n-1})}_{0}
++(n-1)\frac{d^2}{n^2}.
+\end{aligned}$$
+<p>新样本到新均值的距离是 $d-d/n$。把这一项的平方加回去，两项额外贡献可以合并。</p>
+$$\begin{aligned}
+M_{2,n}-M_{2,n-1}
+&=\frac{(n-1)d^2}{n^2}+\frac{(n-1)^2d^2}{n^2}\\
+&=\frac{n-1}{n}d^2=d(x_n-\mu_n).
+\end{aligned}$$
+<p>因此先保存相对旧均值的差 d，更新均值，再乘以相对新均值的差。初始计数、均值、平方和都置零，首个样本会把均值设为自身，平方和仍为零。非空总体返回 $M_{2,n}/n$，若要用独立同分布样本估计总体方差，常用 $M_{2,n}/(n-1)$，需 $n&gt;1$。有限精度下更新均值也会舍入，特别要关注极长数据流中的微小修正。</p>
+<h3>两个线程的方差怎样合并</h3>
+<p>若 A、B 两块各自非空，记 $n=n_A+n_B$、$\Delta=\mu_B-\mu_A$。按样本数加权可得 $\mu=\mu_A+\Delta n_B/n$。对于 A 块，向新均值平移多出 $n_A(\mu_A-\mu)^2$，B 块同理。代入两段的均值偏移后，新增项是</p>
+$$n_A\left(\frac{n_B\Delta}{n}\right)^2+n_B\left(\frac{n_A\Delta}{n}\right)^2=\frac{n_A n_B}{n}\Delta^2.$$
+<p>把它加到 $M_{2,A}+M_{2,B}$ 才得到全局平方和。两个分片各自都是常数 0 和 10、长度相等时，片内方差全为零，整体方差却为 25。若把空块作为归约初值，合并时直接返回另一块。计算计数乘积前也要防止整数溢出。更多分块推导见 <a href="https://www.osti.gov/servlets/purl/1028931/">Pébay 的并行统计技术报告</a>。</p>
+</section>

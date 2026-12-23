@@ -43,6 +43,32 @@ for(let offset=-2;offset<=6;offset+=0.5)for(const neg of [true,false]){
    assert.equal(roundCounter(offset,neg,mode).result,y);
  }
 }
+const numerical=vm.runInNewContext(read('assets/stability.js')+'\n({fourTerms,compensationTrace,pathGap,varianceDemo,repeatedSum})',{Math});
+for(const [e,want] of [[23,[2,2,2]],[24,[1,1,2]],[25,[1,0,1]]]){
+ const a=numerical.fourTerms(e,'mixed');
+ assert.deepEqual([a.serial,a.tree,a.kahan],want);
+ assert.equal(numerical.fourTerms(e,'cancel').tree,2);
+}
+const comp=numerical.compensationTrace([2**25,1,-(2**25),1]);
+assert.equal(comp[1].c,-1);
+assert.equal(comp[2].y,-(2**25));
+const gap=numerical.pathGap(12);
+assert.equal(gap.direct,0);
+assert.equal(gap.stable,2**-25);
+assert(gap.errors[1]<=2**-26);
+const sensor=numerical.varianceDemo(9,64);
+assert.equal(sensor.raw,0);
+assert.equal(sensor.online,2.5);
+assert.equal(sensor.twoPass,2.5);
+assert.equal(numerical.varianceDemo(9,32).online,0);
+for(const x of [1,0.1]){
+ const advance=numerical.repeatedSum(x);
+ advance(43);
+ const s=advance(99957);
+ assert.deepEqual(s,numerical.repeatedSum(x)(100000));
+ assert.equal(s.wide,s.stored);
+ assert.equal(s.kahan,Math.fround(s.stored));
+}
 const html=read('index.html');
 const {pixelFrames,scanFrames,stackFrames}=vm.runInNewContext(
   read('assets/assembly.js')+'\n({pixelFrames,scanFrames,stackFrames})');
@@ -66,5 +92,5 @@ for(const [,link] of html.matchAll(/(?:src|href)="([^"]+)"/g)){
  if(link.startsWith('#'))assert(html.includes('id="'+link.slice(1)+'"'),link);
  else if(!link.startsWith('https:'))assert(fs.existsSync(link),link);
 }
-console.log('PASS integer arithmetic, binary32 fields, neighbors, rounding modes, assembly traces, links and anchors');
+console.log('PASS integer arithmetic, binary32, assembly traces, stability experiments, links and anchors');
 if(process.argv.includes('--browser'))fs.writeFileSync('test-reader.html',html.replace('</body>','<script src="tests/reader.js"></script></body>'));

@@ -1,0 +1,114 @@
+<section id="many-lab">
+<h2>一亿项求和：累加器在哪里停住</h2>
+<p>设每条事件贡献 1 个计数，或贡献 0.1 个归一化单位。本实验用相同输入对比四条计算路径。先选一亿项，预测单精度串行累加在哪个值停止增长，再点击运行。网页使用 JavaScript 分批计算，每批延续上一批的全部状态，批次边界不改变加法顺序。</p>
+<div class="lab numerical" id="manyDemo">
+<div class="over">实验 05　比较四种累加器</div>
+<div class="num-controls"><label>每项<select id="repeatValue"><option value="1">1.0f</option><option value="0.1">0.1f</option></select></label>
+<label>项数<select id="repeatSize"><option value="1000000">100 万</option><option value="20000000">2,000 万</option><option value="100000000" selected>1 亿</option></select></label></div>
+<div class="num-controls"><button id="repeatRun" class="solid">开始计算</button><button id="repeatReset">复位</button><output id="repeatCount"></output></div>
+<progress id="repeatProgress" value="0" max="100000000" aria-label="已累加项数"></progress>
+<div id="repeatBars"></div>
+<div id="repeatNote" class="num-message" role="status"></div>
+<small>条长按当前已处理输入的存储值之和归一化。差值均为计算结果减去该参考值。这里观察数值，运行时间不作性能比较。</small>
+</div>
+<h3>第一组　为什么总数卡在 16,777,216</h3>
+<p>从零开始每次加 1，直到 $2^{24}$ 为止，每一个整数都可以精确表示。再加 1 正好在 $2^{24}$ 和 $2^{24}+2$ 之间。偶端是前者，于是</p>
+$$\widehat s_{k+1}=\operatorname{fl}(\widehat s_k+1)=2^{24}\quad\text{当 }\widehat s_k=2^{24}.$$
+<p>后面每次输入都一样，归纳可知再多事件也无法改变这个值。一亿项时少了 83,222,784，相对误差为 83.222784%。这个问题的条件数只有 1。实际事件计数应优先选有足够范围的整数，单位权重不值得用浮点累加。</p>
+<h3>第二组　为什么 0.1 会在另一个地方停住</h3>
+<p>每项存入 binary32 后的精确值记作 $q$。从<a href="#float-output">第二章位串 3DCCCCCD</a> 可读出偏置指数 123、小数域 0x4CCCCD，因此</p>
+$$q=(2^{23}+\mathtt{0x4CCCCD})2^{123-150}=\frac{13421773}{2^{27}}=0.100000001490116119384765625.$$
+<p>在 $[2^{20},2^{21})$，相邻间距为 $2^{-3}=0.125$，半步是 0.0625。加 q 足以让累加器前进一格。到 $2^{21}$ 时，向上的半步变为 0.125，已经大于 q，结果于是停在 2,097,152。这里确定的是停止位置，不能用 $2^{21}/0.1$ 当作准确的停止步数，因为前面每一步也可能舍入。</p>
+<h3>两个参考值回答不同的问题</h3>
+<p>设 $N=10^8$。若问题是十进制的 $N/10$，答案是 10,000,000。若问题是读回一亿个已经存好的 q 并相加，答案却多了一点。把差额化到同一个分母即可复核。</p>
+$$\begin{aligned}
+q-\frac1{10}&=\frac{10\times13421773-2^{27}}{10\times2^{27}}=\frac1{5\times2^{27}},\\
+Nq-\frac N{10}&=\frac{10^8}{5\times2^{27}}=0.1490116119384765625.
+\end{aligned}$$
+<p>此处双精度可以当作存储值精确和的参照，有一个可检验的理由。任意前缀的分子 $k\times13421773$ 不超过 $10^8\times13421773&lt;2^{51}$，分母是 2 的幂，binary64 有 53 位有效数字，所以每个前缀都可精确表示。这个理由不自动适用于任意浮点数组。</p>
+<p>在千万附近 binary32 的间距是 1，$Nq$ 舍入一次就变成整数 10,000,000。配对与 Kahan 这次恰好都得到它。它们对十进制目标的误差恰好为零，对已存值精确和的误差却约为 −0.149。若把 0.1 单位定义成一个整数计量单位，便可以在最后展示时才做换算。</p>
+</section>
+
+<section id="stability-program">
+<h2>C++20 实测与补偿指令</h2>
+<p>要比较一亿项，不必先开辟一亿个元素。每次生成一个数，同时送给串行、补偿、宽累加和配对路径。前面三个只需少量状态，难点是怎样在输入尚未全部到齐时维护配对树。</p>
+<h3>把二进制计数器当作一小排存储槽</h3>
+<p>规定第 k 个槽装一个已经合并好的连续块，长度为 $2^k$。处理完 m 项后，槽 k 是否有效由 m 的第 k 位决定。加入一个新数时，先把它看作长度 1 的块。如果槽 0 已经有块，就把老块放左边、新块放右边，两块相加后向槽 1 进位。重复到遇见空槽。</p>
+<div class="scroll"><table><thead><tr><th>已读项数</th><th>二进制</th><th>槽 2，长 4</th><th>槽 1，长 2</th><th>槽 0，长 1</th></tr></thead><tbody>
+<tr><td>3</td><td>011</td><td>空</td><td>1–2</td><td>3</td></tr>
+<tr><td>4</td><td>100</td><td>1–4</td><td>空</td><td>空</td></tr>
+<tr><td>6</td><td>110</td><td>1–4</td><td>5–6</td><td>空</td></tr>
+<tr><td>7</td><td>111</td><td>1–4</td><td>5–6</td><td>7</td></tr>
+</tbody></table></div>
+<p>初始计数是零，所有槽都无效。若原计数末尾有 j 个连续的 1，加入一项就清掉这 j 位并将第 j 位置 1。合并的块总长为 $1+\sum_{k=0}^{j-1}2^k=2^j$，且连续，因此插入后不变式仍成立。最后从低槽向高槽合并，七项就按 $(1\text{–}4)+((5\text{–}6)+7)$ 组合，等价于每层相邻配对、落单的末项直接上移。</p>
+<p>推广到 n 项需要 $O(\log n)$ 个槽，总工作量 $O(n)$。这里固定 32 个槽并使用 32 位 unsigned 计数，适用于本实验范围。一次 push 最坏需要连续进位。虽然舍入路径很短，这个实现仍由单个线程执行，不能用树高推断实测加速比。</p>
+<div class="codebar"><a href="examples/stability.cpp" download>↓ stability.cpp</a><button data-copy="stabilityCpp">复制完整代码</button></div>
+<pre class="source" tabindex="0"><code id="stabilityCpp">@@EXAMPLE:stability.cpp@@</code></pre>
+<h3>复现实验</h3>
+<p>在仓库根目录用 Windows x64 PowerShell 运行。前两条命令完成构建和短测试，第三条加入两个一亿项实验，最后一条生成 Intel 语法的汇编文件。不要启用允许实数式重排的 fast-math。</p>
+<pre><code id="stabilityCmd">zig c++ -std=c++20 -Wall -Wextra -O2 -fno-fast-math -ffp-contract=off examples/stability.cpp -o stability.exe
+.\stability.exe
+.\stability.exe --full
+zig c++ -std=c++20 -O2 -fno-fast-math -ffp-contract=off -S -masm=intel examples/stability.cpp -o stability.s</code></pre>
+<p>Linux 或 WSL 下可以直接用 G++。开启浮点优化的项目应单独核对这两个编译选项。MSVC 可使用 <code>/std:c++20 /O2 /fp:strict</code>。</p>
+<pre><code id="stabilityLinux">g++ -std=c++20 -Wall -Wextra -O2 -fno-fast-math -ffp-contract=off examples/stability.cpp -o stability
+./stability --full</code></pre>
+<p>下面是 <a href="results/stability.txt">完整模式的实际标准输出</a>。实验平台为 Intel Core Ultra 9 285H、Windows x64 10.0.26300、Zig 0.12.0-dev.1286+cc394431a。输入按公式构造，无随机抽样。记录的是结果和校验状态，没有计时。退出码 1 表示结果不符，2 表示参数或舍入模式不合要求。</p>
+<pre class="terminal"><code id="stabilityOut">@@RESULT:stability.txt@@</code></pre>
+<p>前两行只差一个指数，却让 Kahan 从正确变成少 1。后两组中的 ideal 是原始计量目标，stored 是量化之后的精确和，wide 是实际的 double 累加结果。PASS 说明程序通过了为这些特定数据写下的检查。</p>
+<h3>从 C++ 的括号追到 XMM 寄存器</h3>
+<p>下面从实际生成的文件中<a href="results/kahan.s">摘出 kahan_step</a>，只保留入口标签和指令。按 <a href="#abi-owner">02C 的 Windows x64 调用约定</a>，前两个参数是指针，分别放在 RCX、RDX，第三个参数是 float，使用 XMM2 的低 32 位。假定两个指针指向不同的有效变量。</p>
+<pre><code id="kahanAsm">@@RESULT:kahan.s@@</code></pre>
+<p>先找第 4 行的 VADDSS。它把新和写进 XMM2，旧和仍在 XMM1。第 5 行和第 6 行连续两次 VSUBSS 实现了括号里的减法和外面的减法。最后两次存储才更新内存。若怀疑某组编译选项破坏了补偿，先看这条数据依赖是否还在。优化器也可能在循环中内联这个函数，因此这个独立入口不能代表每个调用点的最终指令。</p>
+<h3>在项目里怎样选累加器</h3>
+<div class="scroll"><table><thead><tr><th>输入与约束</th><th>优先尝试</th><th>必须核对</th></tr></thead><tbody>
+<tr><td>计数或固定分辨率的计量值</td><td>换成最小单位的整数</td><td>最大项数乘单项上界能否放进累加器</td></tr>
+<tr><td>单精度输入，允许更宽的累加类型</td><td>从第一项起使用 double</td><td>输入存储前是否已损失关键信息，最终是否又要缩窄</td></tr>
+<tr><td>大数组可分块，需并行处理</td><td>块内用较宽累加器，块间固定配对树</td><td>块长、合并次序和跨平台复现要求</td></tr>
+<tr><td>流式标量更新，只能保留少量状态</td><td>主和加一个补偿量</td><td>编译器重排以及强相消反例，不能只用同号样本验证</td></tr>
+</tbody></table></div>
+<h3>工业源码：为什么库里还有分块阈值</h3>
+<p>打开 <a href="https://github.com/numpy/numpy/blob/v2.2.0/numpy/_core/src/umath/loops_utils.h.src#L53-L132">NumPy v2.2.0 的实数配对求和模板</a>，依次查找 <code>PW_BLOCKSIZE</code>、<code>r[8]</code> 和 <code>n2</code>。这一版本对很短的输入直接累加，在不超过 128 项的中间分支维护八个部分和，再分层合并。更长的输入递归拆分，切分位置按 8 的倍数调整。试画出 16 项时这八个部分和各自接收的下标。</p>
+<p>这样的树与本章逐个相邻配对的树不同。<a href="https://numpy.org/doc/2.2/reference/generated/numpy.sum.html">NumPy 2.2 的 sum 文档</a>也说明了指定归约轴后精度改进与内存快速轴的关系。比较库结果时要一并记录输入类型、累加类型、轴和存储布局。</p>
+</section>
+
+<section id="telemetry-program">
+<h2>三个工程故障的最小复现</h2>
+<p>把前面遇到的三类症状放在同一个程序里。运行前先标出每段中第一次可能丢失信息的表达式。特别留意第二段，两个算法共用一个已经舍入过的半径，最后的结果仍然截然不同。</p>
+<div class="codebar"><a href="examples/telemetry.cpp" download>↓ telemetry.cpp</a><button data-copy="telemetryCpp">复制完整代码</button></div>
+<pre class="source" tabindex="0"><code id="telemetryCpp">@@EXAMPLE:telemetry.cpp@@</code></pre>
+<pre><code id="telemetryCmd">zig c++ -std=c++20 -Wall -Wextra -O2 -fno-fast-math -ffp-contract=off examples/telemetry.cpp -o telemetry.exe
+.\telemetry.exe</code></pre>
+<p>同一台机器、相同浮点选项下的<a href="results/telemetry.txt">实测输出</a>如下。常量输入可能让编译器提前算出部分结果，这个程序只做正确性对照。</p>
+<pre class="terminal"><code id="telemetryOut">@@RESULT:telemetry.txt@@</code></pre>
+<div class="scroll"><table><thead><tr><th>观察到的症状</th><th>先比较哪两个量</th><th>可以保留信息的位置</th></tr></thead><tbody>
+<tr><td>请求耗时为零</td><td>原始时间戳和写入后的时间戳</td><td>在整数时钟域先求差</td></tr>
+<tr><td>小偏移时路径增量为零</td><td>加 1 前后的平方项</td><td>保留小分子，改用共轭式</td></tr>
+<tr><td>基线很高时方差为零或负数</td><td>读回的采样差，以及两个原点矩的间距</td><td>存储前去基线，统计时用中心矩</td></tr>
+<tr><td>改变线程数后末位变化</td><td>同一输入位串下的各层部分和</td><td>固定归约树，再独立检查精度</td></tr>
+</tbody></table></div>
+<p>还有一种常见故障发生在推理程序里。若分类打分为 1000、999，直接计算两个指数再归一化会超出常用浮点格式的范围。分子分母同时乘 $e^{-m}$，取 $m=\max_j x_j$，得到</p>
+$$p_i=\frac{e^{x_i}}{\sum_j e^{x_j}}=\frac{e^{x_i-m}}{\sum_j e^{x_j-m}}.$$
+<p>对于非空、有限的输入，最大分量的指数项变成 1，其余项至多为 1。本例得到 $1/(1+e^{-1})$ 与 $e^{-1}/(1+e^{-1})$。这个变换控制了单个指数项的上溢，极小项仍可能下溢，很多项相加仍需选择合适的累加精度。第 46 章还会把它用于注意力计算。</p>
+</section>
+
+<section id="stability-practice">
+<h2>习题、解答与延伸阅读</h2>
+<details><summary>01 · 手算　保持章首顺序，A 换成 2²³，三种单精度方法各得到多少？</summary><p>此处上方间距为 1，下方间距为 0.5。两个方向的单位增量都可精确表示。串行、相邻配对和 Kahan 都得 2。换到 $2^{24}$ 再分别判断左右两个方向。</p></details>
+<details><summary>02 · 证明　精确和为零，还能谈后向误差吗？</summary><p>当 $B&gt;0$ 时仍有 $\eta_*=|\widehat S|/B$，可用第 3 节的构造直接验证。前向相对误差因分母为零而没有定义，改报前向绝对误差。若所有项都是零，逐分量相对扰动不能改变它们，零输出的后向误差为零，非零输出无法如此解释。</p></details>
+<details><summary>03 · 设计　4,096 项先分成 64 块，每块串行，再平衡合并，最长路径多长？</summary><p>每块 64 项，块内最长 63 次加法，64 个块根再经过 6 次合并，共 69 次。全串行是 4,095 次，全平衡树是 12 次。三种结构都用 4,095 次有效加法，区别在各输入穿过的舍入点。</p></details>
+<details><summary>04 · 排错　把方差程序的输入改成 float，随后再转 double，为什么仍得到零？</summary><p>在 $10^9$ 附近 binary32 间距是 $2^{29-23}=64$，基线恰好在刻度上，四个偏移都小于半步。改用整数偏移存储，再以 double 重建或直接统计偏移。用<a href="#stream-stats">实验 04</a>验证。</p></details>
+<details><summary>05 · 推导　为什么不能直接平均两个线程各自的方差？</summary><p>取 A 为两个零，B 为一个 6。片内方差都为零，整体均值为 2。合并修正项为 $2\times1\times6^2/3=24$，总体方差为 8。直接计算 $(4+4+16)/3$ 得到同样的结果。只修正权重而漏掉均值差项仍会失败。</p></details>
+<details><summary>06 · 实验　怎样区分输入表示错误与求和错误？</summary><p>用一亿个 0.1f，分别对照十进制目标与已存位串的精确和。将 wide 的值减去前者得到约 0.149，减去后者得到零。再把输入单位改成十分之一，按整数累计，最后换算一次。记录每个方案在哪个环节首次舍入。</p></details>
+<details><summary>07 · 研究　怎样测试归约内核的速度和准确性？</summary><p>把四种方法拆成独立内核，先确认它们读取相同的预生成输入，指定累加类型，保存参考结果。分别测试同号、强相消和不同量级混合的数组。固定线程与分块，预热后多次运行，记录全部耗时、吞吐量、绝对误差和非零参考下的相对误差。再单独改变线程数，记录输出位串是否一致。不能用本章同时维护四个累加器的总耗时给四种算法排名。</p></details>
+<h3>带着问题读原文</h3>
+<ul class="refs">
+<li><a href="https://docs.oracle.com/cd/E19957-01/806-3568/ncg_goldberg.html">Goldberg · What Every Computer Scientist Should Know About Floating-Point Arithmetic</a>　查找 Cancellation，区分减法自身产生的误差和它暴露出来的既有误差。</li>
+<li><a href="https://doi.org/10.1137/0914050">Higham · The Accuracy of Floating Point Summation</a>　比较不同的部分和排序，解释为什么简单地把小数放在前面并不总能解决带符号求和。</li>
+<li><a href="https://arxiv.org/abs/2107.01604">Hallman 与 Ipsen · Deterministic and Probabilistic Error Bounds for Floating Point Summation Algorithms</a>　对照树高、补偿算法的一阶界和概率模型的额外假设。</li>
+<li><a href="https://www.osti.gov/servlets/purl/1028931/">Pébay · Formulas for Robust, One-Pass Parallel Computation of Covariances and Arbitrary-Order Statistical Moments</a>　从两块中心矩的合并关系出发，把第二块长度设为 1，推回在线更新式。</li>
+</ul>
+<aside class="note"><b>走向第四章</b>配对求和的槽位可以直接从计数器的位串读出。下一章用位运算回答一个更具体的问题：插入下一个元素时，怎样直接找出会连续合并多少层？</aside>
+</section>
+<a class="code-end" href="#code03"><b>本章附录 · 代码逐行解读</b><span>求和、方差与汇编 →</span></a>
+<footer><a href="#ch02C">← 02C　导出完整日志</a><a href="#ch03">↑ 返回章首</a><button data-open="04">第 04 章提纲　位运算与高性能整数算法 →</button></footer>

@@ -88,7 +88,7 @@ zig c++ -std=c++20 -O2 -ffp-contract=off -mfma -S -masm=intel examples/float32.c
 <li><a href="https://clang.llvm.org/docs/ClangCommandLineReference.html">Clang 参数参考</a>　搜索 <code>-ffp-contract</code>。再翻 <a href="https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html">Intel 软件开发手册卷 2</a> 的 VFMADD213SS，核对源操作数顺序。在线手册会更新，实测版本见第 7 节。</li>
 <li><a href="https://docs.nvidia.com/cuda/floating-point/index.html">NVIDIA Floating Point and IEEE 754，第 2、3 节</a>　沿同一组点积比较串行、融合与树形计算的舍入位置。这里没有测试 GPU。</li>
 </ul>
-<aside class="note"><b>下一章的起点</b>我们已经给单次舍入的相对误差划了上界，习题 5 却让精确值 1 变成了 0。怎样从每一步的误差估计整段程序的误差？第三章将从求和次序和相消开始。</aside>
+<aside class="note"><b>下一章的起点</b>我们已经给单次舍入的相对误差划了上界，习题 5 却让精确值 1 变成了 0。怎样从每一步的误差估计整段程序的误差？可以先做下面三章汇编实战，也可以直接进入<a href="#ch03">第三章的求和实验</a>。</aside>
 </section>
 <a class="code-end" href="#code02"><b>本章附录 · 代码逐行解读</b><span>查看源码、命令与汇编 →</span></a>
 <footer><button data-open="01">← 第一章</button><a href="#ch02">↑ 返回章首</a><button data-open="02A">汇编实战 02A　修正图像偏色 →</button></footer>
