@@ -12,7 +12,7 @@ $$(e+127)2^{23}+(q'-2^{23})=(e+126)2^{23}+q'.$$
 <p>若 $-150\le e&lt;-126$，固定用 $2^{-149}$。同一个不变式给出</p>
 $$\frac{|x|}{2^{-149}}=m\,2^{e+97}=\frac m{2^{-97-e}}.$$
 <p>右移量从 30 到 53。结果可以刚好为 $2^{23}$，它的位串就是最小正规格化正数。另一个极端 $e=-150$、$m=2^{52}$ 时，右移 53 位恰好得到半步，取偶为零。若 $e&lt;-150$，数值严格小于半步，连 binary64 的次正规数也都可以直接返回带符号的零。先分类还有一个好处，避免对 64 位操作数移位 64 位或更多。</p>
-<pre><code>取出符号 s，暂时只处理绝对值
+<pre><code id="pseudo">取出符号 s，暂时只处理绝对值
 若为无穷或 NaN，返回对应的特殊编码
 若 e &gt; 127，返回无穷并带回 s
 若 e &lt; −150，返回零并带回 s
@@ -31,12 +31,12 @@ $$\frac{|x|}{2^{-149}}=m\,2^{e+97}=\frac m{2^{-97-e}}.$$
 <pre class="source" tabindex="0"><code id="floatSource">@@FLOAT_CPP@@</code></pre>
 <h3>从仓库根目录运行</h3>
 <p>以下命令用于 PowerShell。第一轮不要求显式启用硬件 FMA。<code>-ffp-contract=off</code> 禁止编译器自动把普通乘加收缩成融合操作，显式调用 <code>std::fma</code> 仍有融合语义。保留默认舍入和渐进下溢，不启用 fast-math。下载单个源文件时，把命令中的路径换为文件名即可。</p>
-<pre><code>zig c++ -std=c++20 -Wall -Wextra -O2 -ffp-contract=off examples/float32.cpp -o float32.exe
+<pre><code id="floatWin">zig c++ -std=c++20 -Wall -Wextra -O2 -ffp-contract=off examples/float32.cpp -o float32.exe
 .\float32.exe
 .\float32.exe c1540000
 .\float32.exe 80000000</code></pre>
 <p>Linux 或 WSL 可用下面的命令。使用 MSVC 时可在 x64 开发者终端运行 <code>cl /std:c++20 /EHsc /O2 /fp:strict examples\float32.cpp</code>。</p>
-<pre><code>g++ -std=c++20 -Wall -Wextra -O2 -ffp-contract=off examples/float32.cpp -o float32
+<pre><code id="floatLinux">g++ -std=c++20 -Wall -Wextra -O2 -ffp-contract=off examples/float32.cpp -o float32
 ./float32
 ./float32 c1540000</code></pre>
 <p>无参数执行整组测试。单个参数须为八位十六进制数，不带 <code>0x</code>。输入 <code>c1540000</code> 应读到 <code>s=1 E=130 f=540000</code> 和 −13.25，其中小数域按十六进制打印。返回码 0 表示通过，1 表示验证失败，2 表示输入格式错误。</p>
@@ -44,7 +44,7 @@ $$\frac{|x|}{2^{-149}}=m\,2^{e+97}=\frac m{2^{-97-e}}.$$
 <p>只做往返测试会漏掉一个严重错误。即使把 <code>round_shift</code> 改成直接截断，所有原本能精确表示的数仍然通过。为此，<code>verify</code> 把有限位串的符号单独保存。对有更大有限邻居的幅度 $a$，取 $a$ 与 $a+1$ 两个编码的解码值。正数的编码顺序和大小顺序一致，跨过指数边界也成立。两数之和最多需要 25 位有效数字，除二后中点仍能由 binary64 精确表示。</p>
 <p>用 <code>std::nextafter</code> 找出中点两侧紧贴它的 binary64 数。左侧应落到较小幅度，右侧落到较大幅度，正中间按编码最低位的奇偶决定。恢复符号后，把这三个预期分别和软件编码、原生转换比对。零还需单独核对符号。NaN 只查类别，最大有限值到无穷的边界用显式构造的阈值测试。</p>
 <p>以下是 <a href="results/float32.txt">实际标准输出</a>。2026-12-23，Intel Core Ultra 9 285H，Windows x86-64（10.0.26300），Zig 0.12.0-dev.1286+cc394431a，Clang 17.0.3，目标 x86_64-unknown-windows-gnu。使用第 8 节带 <code>-mfma</code> 的命令。除指定样例外，按源文件里的 32 位线性同余递推，从种子 <code>0x754</code> 更新后取样 100,000 次。抽样未穷举全部位串。末两行计算结果将在下一节推导。</p>
-<pre class="terminal"><code>@@FLOAT_OUT@@</code></pre>
+<pre class="terminal"><code id="floatOut">@@FLOAT_OUT@@</code></pre>
 </section>
 
 <section id="fma">
@@ -59,11 +59,11 @@ $$ab=(1+d)(1-d)=1-d^2=1-2^{-46}.$$
 <p>1 左侧的间距是 $2^{-24}$，乘积距 1 远小于半步 $2^{-25}$，所以先舍入乘积会得到 1，加上 −1 得到零。融合路径先消掉 1，剩下 $-2^{-46}$。它本身是一个可精确表示的二次幂，因而完整保留下来。这就是终端中约 $-1.4211\times10^{-14}$ 的来源。</p>
 <h3>检查寄存器里的两条路径</h3>
 <p>只在支持 FMA 和相应向量状态的 x86-64 环境运行下面的可执行文件。缺少该特性时沿用第 7 节命令，融合函数可能转而调用数学库。第二条编译命令只生成汇编，采用 Intel 操作数顺序。</p>
-<pre><code>zig c++ -std=c++20 -Wall -Wextra -O2 -ffp-contract=off -mfma examples/float32.cpp -o float32.exe
+<pre><code id="fmaCmd">zig c++ -std=c++20 -Wall -Wextra -O2 -ffp-contract=off -mfma examples/float32.cpp -o float32.exe
 .\float32.exe
 zig c++ -std=c++20 -O2 -ffp-contract=off -mfma -S -masm=intel examples/float32.cpp -o float32.s</code></pre>
 <p>下面从本次生成的<a href="results/float32.s">汇编</a>中摘出两个对外可见的函数，略去调试信息和伪指令。</p>
-<pre><code>@@FLOAT_ASM@@</code></pre>
+<pre><code id="floatAsm">@@FLOAT_ASM@@</code></pre>
 <p>按 <a href="https://learn.microsoft.com/en-us/cpp/build/x64-calling-convention">Windows x64 调用约定</a>，三个浮点参数依次位于 XMM0、XMM1、XMM2 的低 32 位。<code>vmulss</code> 取前两个数相乘，把已舍入的单精度乘积写入 XMM0 低位。<code>vaddss</code> 读取它与 XMM2，再把结果写回 XMM0。第二个函数的 <code>vfmadd213ss</code> 把第二个操作数乘以旧的第一操作数，再加第三个操作数，写回第一操作数。后缀 <code>ss</code> 表示标量单精度。两个函数均从 XMM0 返回结果，算术指令没有显式内存操作数。<code>ret</code> 使用栈中的返回地址。</p>
 <p>这里固定输入、目标架构与编译选项，只改变乘加的语义。摘录里算术指令从两条减到一条，乘与加之间单独舍入的依赖也随之消失。但连续点积仍有从旧累加器到新累加器的依赖。若输入来自内存，访存还可能主导时间。分成多个累加器可以增加独立工作，也会改变加法次序。本次只核对数值与生成指令，没有计时，无法由此推算加速比。</p>
 <h3>从运行库读到研究问题</h3>
@@ -76,7 +76,7 @@ zig c++ -std=c++20 -O2 -ffp-contract=off -mfma -S -masm=intel examples/float32.c
 <details><summary>01 · 手算　不用程序解码 BE200000，向更大的数移动一步，位串怎样变？</summary><p>符号为 1，指数域 124，小数域为 <code>200000</code>，所以值是 $-(1+1/4)2^{-3}=-0.15625$。向更大方向移动意味着减小绝对值，位串减一得到 <code>BE1FFFFF</code>，数值增加 $2^{-26}$。用编解码器核验。</p></details>
 <details><summary>02 · 证明　精度为 p 的二进制格式第一次漏掉哪个正整数？</summary><p>假设指数范围覆盖从 0 到 $p$。小于 $2^p$ 的正整数最多有 $p$ 个二进制位，都能规格化后精确存储。$2^p$ 只有一个非零位，也能存储。它所在区间的间距为 $2^{p-(p-1)}=2$，故首次遗漏 $2^p+1$。binary64 中相应阈值为 $2^{53}+1$。</p></details>
 <details><summary>03 · 边界　最大正次正规数和最小正规格化正数的中点选谁？</summary><p>以 $2^{-149}$ 为单位，编号依次为 $2^{23}-1$ 与 $2^{23}$。后者是偶数，所以中点取 <code>00800000</code>。若右移之后无条件用 23 位掩码截断，进位会被抹掉，错误地生成零。</p></details>
-<details><summary>04 · 编程　给出一个有限值的数值后继，怎样处理 −0 和负数？</summary><p>传入位串并限定输入为有限值。两个零都返回最小正次正规数。负非零数的编码随数值上升而递减。最大有限正数的后继为正无穷。把结果与 <code>std::nextafter(x, F::infinity())</code> 的位串对比，注意两个参数都用 float。</p><pre><code>U next_up(U w) {
+<details><summary>04 · 编程　给出一个有限值的数值后继，怎样处理 −0 和负数？</summary><p>传入位串并限定输入为有限值。两个零都返回最小正次正规数。负非零数的编码随数值上升而递减。最大有限正数的后继为正无穷。把结果与 <code>std::nextafter(x, F::infinity())</code> 的位串对比，注意两个参数都用 float。</p><pre><code id="floatEx">U next_up(U w) {
     if ((w &amp; ~sign) == 0) return 1;
     return (w &amp; sign) ? w - 1 : w + 1;
 }</code></pre></details>
@@ -90,4 +90,5 @@ zig c++ -std=c++20 -O2 -ffp-contract=off -mfma -S -masm=intel examples/float32.c
 </ul>
 <aside class="note"><b>下一章的起点</b>我们已经给单次舍入的相对误差划了上界，习题 5 却让精确值 1 变成了 0。怎样从每一步的误差估计整段程序的误差？第三章将从求和次序和相消开始。</aside>
 </section>
-<footer><button data-open="01">← 第一章</button><a href="#ch02">↑ 返回章首</a><button data-open="03">下一章提纲　数值误差与稳定性 →</button></footer>
+<a class="code-end" href="#code02"><b>本章附录 · 代码逐行解读</b><span>查看源码、命令与汇编 →</span></a>
+<footer><button data-open="01">← 第一章</button><a href="#ch02">↑ 返回章首</a><button data-open="02A">汇编实战 02A　修正图像偏色 →</button></footer>

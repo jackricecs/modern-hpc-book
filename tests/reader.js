@@ -6,7 +6,7 @@
  try{
   await document.fonts.ready;
   check(document.documentElement.scrollWidth<=innerWidth+1,'horizontal overflow');
-  check(all('#tree button').length===66,'66 entries');
+  check(all('#tree button').length===69,'69 entries');
   check(all('.katex-display').length>=15 && !all('.katex-error').length,'math');
   check(getComputedStyle(document.querySelector('.katex')).fontFamily.includes('KaTeX'),'formula font');
   $('weights').firstChild.click();check($('signed').textContent==='0','toggle');
@@ -14,7 +14,7 @@
   click('find');$('query').value='Highway';$('query').oninput();
   document.querySelector('#hits [data-open="25"]').click();
   check($('pane').textContent.includes('Rebind'),'search hit');
-  click('backlist');check(all('#pane .result').length===66,'outline');
+  click('backlist');check(all('#pane .result').length===69,'outline');
   click('close');click('guide');check($('pane').textContent.includes('v0.7'),'guide');click('close');
   click('theme');click('theme');click('font');click('font');click('font');click('font');
   for(const width of [4,8,16,32]){
@@ -57,6 +57,61 @@
   click('find');$('query').value='round_shift';$('query').oninput();
   await navigate(()=>document.querySelector('#hits [data-jump="float-program"]').click());
   check(!$('ch02').hidden&&$('ch01').hidden,'cross chapter search');
+  await navigate(()=>click('read-floatSource'));
+  check(!$('code02').hidden&&$('ch02').hidden&&$('codeToc').textContent.includes('round_shift'),'chapter appendix');
+  for(const id of ['source','checked','floatSource','channelsAsm','channelsCpp','lfAsm','lfCpp','prefixAsm','cutCpp']){
+    const lines=$(id).textContent.split('\n');
+    check(all('[data-block="'+id+'"] .pair').length===lines.filter(l=>l.trim()).length,id+' coverage');
+    lines.forEach((line,i)=>{
+      if(!line.trim())return;
+      const row=$(id+'-L'+(i+1));
+      check(row.querySelector('code').textContent===line&&row.querySelector('.annotation').textContent,id+' line '+(i+1));
+    });
+  }
+  check(document.documentElement.scrollWidth<=innerWidth+1,'appendix overflow');
+  const tools=$('code02').querySelector('.walk-tools');
+  const select=tools.querySelector('select');
+  await navigate(()=>{select.value='round-shift';select.dispatchEvent(new Event('change'))});
+  check($('codeToc').querySelector('.active').hash==='#round-shift','appendix navigation');
+  tools.querySelector('button').click();
+  check(!$('floatSource-L46').querySelector('.annotation').getClientRects().length,'code only');
+  click('find');$('query').value='指数先少放';$('query').oninput();
+  await navigate(()=>document.querySelector('#hits [data-jump="floatSource-L60"]').click());
+  check($('floatSource-L60').querySelector('.annotation').getClientRects().length,'line search');
+  await navigate(()=>tools.querySelector('.origin').click());
+  check(!$('ch02').hidden&&$('block-floatSource').scrollTop>0&&$('block-floatSource').getBoundingClientRect().top>60,'source return');
+  await navigate(()=>jump('ch01'));
+  document.querySelector('[data-tool="gcc"]').click();
+  await navigate(()=>click('read-commands'));
+  check(!$('code01').hidden&&location.hash==='#run-gcc','selected compiler');
+  check(document.documentElement.scrollWidth<=innerWidth+1,'command overflow');
+  await navigate(()=>$('source-L26').querySelector('a').click());
+  check($('source-L26').matches(':target'),'line link');
+  await navigate(()=>jump('checked-ex'));
+  await navigate(()=>$('code01').querySelector('.origin').click());
+  check($('checkedEx').closest('details').open&&!$('ch01').hidden,'exercise return');
+  document.querySelector('[data-tool="zig"]').click();
+  await navigate(()=>document.querySelector('#tree [data-open="02A"]').click());
+  check($('toc').textContent.includes('2A.3'),'assembly section labels');
+  const pixel=$('pixelTrace');
+  pixel.querySelector('.next').click();
+  check(pixel.querySelector('.access').textContent==='100414','pixel address');
+  await navigate(()=>pixel.querySelector('.asm-state a').click());
+  check(!$('code02A').hidden&&location.hash==='#channelsAsm-L5','assembly explanation');
+  await navigate(()=>jump('scan-lab'));
+  const text=$('lfTrace').querySelector('textarea');
+  text.value='猫\n';text.oninput();
+  const end=id=>{
+    const slider=$(id).querySelector('input[type=range]');
+    slider.value=slider.max;slider.oninput();
+    return $(id).querySelector('.asm-state').textContent;
+  };
+  check(end('lfTrace').includes('偏移 3'),'UTF-8 line boundary');
+  await navigate(()=>jump('stack-lab'));
+  check(end('stackTrace').includes('保留 5 字节'),'stack trace');
+  click('cutSample');
+  check(!$('cutDownload').disabled&&$('cutInfo').textContent.includes('舍弃 1 字节'),'local export');
+  check(document.documentElement.scrollWidth<=innerWidth+1,'assembly overflow');
   await navigate(()=>jump('top'));
   document.title='TEST_PASS';
   if(previewLab){for(let i=0;i<4;i++)click('step');$('lab').scrollIntoView()}

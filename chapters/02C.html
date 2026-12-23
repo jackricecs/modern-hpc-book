@@ -1,0 +1,98 @@
+<header class="hero">
+<div class="eyebrow"><b>CHAPTER 02C</b><i></i>第一篇 · 汇编实战 3 / 3</div>
+<h1>汇编调用：导出完整日志</h1>
+<p>批处理程序中途退出，日志的最后一行只写了一半。下游分析器遇到这行就报错。怎样保留原文件，另存一份截止到最后一个换行的副本？</p>
+<div class="meta"><span>接续 02B</span><span>栈与函数调用</span><span>Windows x64</span><a href="#code02C">附录 · 逐行解读 →</a></div>
+</header>
+<section id="cut-contract">
+<h2>先画出调用关系</h2>
+<p>把任务分给三个人。C++ 的 main 负责打开快照和创建副本。手写的 complete_prefix 决定可以复制多少字节。上一章的 <a href="#lf-loop">find_lf</a> 每次只报告第一个换行的位置。先把最内层函数当作已经验证过的工具。</p>
+<p>以 <code>A\nBC\nX</code> 为例，反斜杠和 n 在这里合起来代表一个 LF。文件有六个字节。第一轮消耗两个字节，第二轮消耗三个，最后的 X 暂不输出。程序返回可复制长度 5，输出中的两处换行都保留。</p>
+<table><thead><tr><th>剩余输入</th><th>剩余长度</th><th>find_lf 返回</th><th>累计保留</th></tr></thead><tbody>
+<tr><td>A↵BC↵X</td><td>6</td><td>1</td><td>0 → 2</td></tr>
+<tr><td>BC↵X</td><td>4</td><td>2</td><td>2 → 5</td></tr>
+<tr><td>X</td><td>1</td><td>1</td><td>5 → 5</td></tr>
+</tbody></table>
+<p>协议必须明确规定 LF 是提交一行的标记。有效但没有行尾的最后一条也会被舍弃。程序不检查 JSON 是否能解析，不修复编码，也不处理带嵌入换行的多行记录。它适合处理已经停止写入的本地普通文件快照。</p>
+<div class="lab" id="cutLab">
+<div class="over">本地练习 · 导出完整行</div>
+<p>选择一份不超过 16 MiB 的 UTF-8 或 ASCII 日志。网页用 JavaScript 在本机查找最后一个 LF，原样保留它之前的字节和这个 LF。文件不会上传，也不会被修改。</p>
+<label>日志快照<input type="file" id="cutFile"></label>
+<p id="cutInfo" role="status">也可以先用内置的六字节样本试一遍。</p>
+<button id="cutSample">试用样本</button> <button id="cutDownload" disabled>下载完整行副本</button>
+</div>
+</section>
+<section id="abi-owner">
+<h2>调用之后，哪些值还在</h2>
+<p>函数调用约定（ABI 的一部分）规定参数如何交接、结果在哪里，以及后一个函数必须替前一个函数保留什么。先问每个变量还要活多久。只用到 CALL 之前的值可以留在临时寄存器里，CALL 之后还要用的值必须另作安排。</p>
+<table><thead><tr><th>寄存器</th><th>在本例里装什么</th><th>跨越调用的规则</th></tr></thead><tbody>
+<tr><td>RCX、RDX</td><td>传给 find_lf 的指针和长度</td><td>允许被改写，每轮重新准备</td></tr>
+<tr><td>RAX</td><td>刚找到的 LF 下标，最终是完整前缀长度</td><td>子函数的返回值会覆盖旧值</td></tr>
+<tr><td>RSI、RDI</td><td>未处理片段的首地址与字节数</td><td>子函数必须恢复，自己也要替 main 恢复原值</td></tr>
+<tr><td>RBX</td><td>累计保留的字节数</td><td>同样需要先保存再使用</td></tr>
+<tr><td>RSP</td><td>当前栈顶地址</td><td>交还控制权时要与调用者的栈布局吻合</td></tr>
+</tbody></table>
+<p>看过 find_lf 的源码，你会发现它这一次没有改动 RCX 和 RDX。换个实现就可能改变它们。如果把累计长度留在 RAX，第二次调用甚至会在第一条 XOR 就清掉前一轮的结果。把累计长度放在 RBX，直到最后再复制到 RAX，可以同时解决这两种依赖问题。</p>
+</section>
+<section id="stack-map">
+<h2>用一组地址算清栈布局</h2>
+<p>假设 main 在调用前的 RSP 为 0x1000。普通近调用 CALL 会压入 8 字节的返回地址，再转到函数入口。这样 complete_prefix 刚开始时 RSP 为 0x0FF8。栈向小地址增长，一次 64 位 PUSH 先减 8，再在新的栈顶保存值。POP 按相反顺序读取并抬高栈顶。</p>
+<table><thead><tr><th>动作之后</th><th>RSP</th><th>新占用的位置</th></tr></thead><tbody>
+<tr><td>进入 complete_prefix</td><td>0FF8</td><td>回 main 的地址</td></tr>
+<tr><td>push rbx</td><td>0FF0</td><td>原 RBX</td></tr>
+<tr><td>push rsi</td><td>0FE8</td><td>原 RSI</td></tr>
+<tr><td>push rdi</td><td>0FE0</td><td>原 RDI</td></tr>
+<tr><td>sub rsp, 32</td><td>0FC0</td><td>0FC0 至 0FDF 留给下一次调用</td></tr>
+<tr><td>call find_lf</td><td>0FB8</td><td>回到 CMP 的地址</td></tr>
+</tbody></table>
+<p>Windows x64 要求调用者为前四个寄存器参数留出四个八字节的栈槽，通常称为影子空间。即便这里只传两个参数，也要留出 32 字节。被调用者可以用这些位置，不能把需要跨调用保留的私有数据放在里面。预留空间也不会自动把各寄存器的值写进去。</p>
+<p>下一次 CALL 之前还要满足 16 字节对齐。0x0FF8 减去三次 8，再减去 32，得到 0x0FC0，最低十六进制位是 0。常见的 <code>sub rsp, 40</code> 针对另一种布局，例如入口后没有压入任何寄存器，需要 32 字节加 8 字节对齐填充。这里直接照搬 40 反而会错。</p>
+</section>
+<section id="stack-lab">
+<h2>单步实验：追踪两层返回地址</h2>
+<p>先按到 CALL，再前进一步看子函数返回。这里把 find_lf 内部的循环折叠成一次返回，想看每条比较指令可回到<a href="#scan-lab">前一章的扫描实验</a>。留意每次返回之后 RSP 和 RBX 的变化。</p>
+<div class="lab asm-lab" id="stackTrace"></div>
+<p>如果递增时少算了 LF，遇到开头就是换行的空行会停在原地。若恢复时先 POP RBX，就会把旧 RDI 当成 RBX 还给调用者。这类错误有时会等到 main 再次使用寄存器时才显现。检查调用前后的寄存器比只盯着最终返回值更有用。</p>
+</section>
+<section id="prefix-source">
+<h2>把入口、循环和出口拼起来</h2>
+<p>第一次先略过以 <code>.seh_</code> 开头的行，按 PUSH、CALL、POP 三个位置切成三段。第二遍再看这些声明。它们给汇编器提供 Windows 栈展开信息，让调试器或异常处理机制能从当前栈帧找回调用者。每次修改入口的保存顺序或分配大小，都要同步修改描述。</p>
+<div class="codebar"><a href="examples/prefix.s" download>↓ prefix.s</a><button data-copy="prefixAsm">复制汇编</button></div>
+<pre class="source" tabindex="0"><code id="prefixAsm">@@EXAMPLE:prefix.s@@</code></pre>
+<p>每轮入口都应有 <code>RSI = 起点 + RBX</code>，同时 <code>RDI + RBX = 总长</code>。若返回值小于 RDI，就把它加 1 得到消费量 d。因为 1 ≤ d ≤ RDI，指针向前 d、剩余长度减 d、累计量加 d 后，两条关系仍成立。若无匹配，剩余部分没有换行，之前累计的正是最长完整前缀。</p>
+<p>每次子调用都从上次命中之后开始，因此所有搜索合计最多读 n 个字节。额外栈空间不随行数增加，子函数返回后同一片影子空间可再次使用。若任务只需要最后一个 LF，从末尾向前搜索通常可以少读很多字节。前向版本适合继续扩展成逐行解析器。</p>
+</section>
+<section id="logcut-run">
+<h2>做一份能交给分析器的副本</h2>
+<p>下面的 Windows 程序使用固定缓冲区，把输入限制在 16 MiB 以内。多留一个字节用来识别超限，避免把更长文件的开头误当成全部内容。文件名用 CreateFileA 打开，首次练习建议用简单英文路径。输出采用 CREATE_NEW，已有同名文件会拒绝写入。</p>
+<div class="codebar"><a href="examples/logcut.cpp" download>↓ logcut.cpp</a><button data-copy="cutCpp">复制程序</button></div>
+<pre class="source" tabindex="0"><code id="cutCpp">@@EXAMPLE:logcut.cpp@@</code></pre>
+<p>在项目根目录的 Windows x64 PowerShell 运行。构建还需要上一章的 <a href="examples/find_lf.s" download>find_lf.s</a>。命令会在系统临时目录下创建一对新文件，输入写成 A、LF、B、C、LF、X 六个字节。</p>
+<pre><code id="cutCmd">zig c++ -std=c++20 -O2 examples/logcut.cpp examples/prefix.s examples/find_lf.s -o logcut.exe
+$src = [IO.Path]::GetTempFileName()
+[IO.File]::WriteAllBytes($src, [byte[]](65,10,66,67,10,88))
+.\logcut.exe $src "$src.clean"
+$LASTEXITCODE
+[IO.File]::ReadAllBytes("$src.clean") -join ','</code></pre>
+<p>期望先看到 0，再看到 <code>65,10,66,67,10</code>。若只重复执行第 4 和第 5 行，第二次应得到 5。原文件仍保留最后的 X。换成实际日志时，传入源文件路径及一个尚不存在的新路径。先检查退出码，成功后再使用副本。</p>
+<table><thead><tr><th>退出码</th><th>下一步检查</th></tr></thead><tbody>
+<tr><td>0</td><td>成功。没有换行时，新文件长度可以是零。</td></tr>
+<tr><td>2 / 3</td><td>检查参数个数 / 输入路径、共享状态和读取权限。</td></tr>
+<tr><td>4</td><td>读取失败或超过 16 MiB。大文件需要分块处理。</td></tr>
+<tr><td>5</td><td>目标已存在，或目标目录无法创建文件。</td></tr>
+<tr><td>6</td><td>写入、字节数或关闭检查失败。目标可能不完整，不能交给下游。</td></tr>
+</tbody></table>
+</section>
+<section id="stack-debug">
+<h2>在调试器里独立走一遍</h2>
+<ol><li>在 complete_prefix 入口设函数断点，打开反汇编和寄存器视图。用六字节样本运行，核对 RDX 为 6，RCX 指向的第一个字节为 41（十六进制）。记下实际 RSP，地址无需和网页相同。</li>
+<li>逐条走到 CALL 前，确认 RSP 比入口小 56 字节且能被 16 整除。单步进入后又少 8，栈顶的返回地址应指向后面的 CMP。</li>
+<li>走出 find_lf，检查 RAX 为 1。再在 .Lrecord 对应的第一条 MOV 设断点，下一次停下时，RBX、RDI 应分别是 2 和 4。</li>
+<li>走到最后的 RET，确认 RAX 为 5，RSP 与本函数入口时相同，三个保存过的寄存器均已恢复。执行 RET 后还要检查输出文件，函数算对长度只是任务的一部分。</li></ol>
+<details><summary>练习 1　输入恰好是 A 和一个 LF，会调用几次 find_lf？</summary><p>两次。第一轮找到 LF 并消费两个字节，下一轮传入长度 0。此时 RSI 恰好指向末尾之后，find_lf 在读内存前就会返回 0。</p></details>
+<details><summary>练习 2　如果把指针保存在 R10，为什么换一个搜索实现可能才出错？</summary><p>Windows x64 允许子函数自由使用 R10。当前实现碰巧没有写它，将来展开循环或引入临时变量都可能改变这一点。应使用已经妥善保存的非易失寄存器或私有栈槽。</p></details>
+<details><summary>练习 3　只需裁掉半行，怎样改成反向扫描？</summary><p>从 i=n 开始。先检查 i 是否为零，再读 p[i−1]。遇到 LF 就返回 i，否则将 i 减一。完全没有 LF 时返回 0。用同一批字节样本与前向实现比较，尤其检查空输入和最后一字节就是 LF 的情况。</p></details>
+<p>延伸阅读可参照 Microsoft 的 <a href="https://learn.microsoft.com/en-us/cpp/build/x64-calling-convention">x64 调用约定</a>、<a href="https://learn.microsoft.com/en-us/cpp/build/stack-usage">栈空间布局</a>、<a href="https://learn.microsoft.com/en-us/cpp/build/prolog-and-epilog">函数序言和尾声</a>以及 <a href="https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilea">CreateFileA 的创建选项</a>。第 7 章将从指令集角度继续比较不同架构。</p>
+</section>
+<a class="code-end" href="#code02C"><b>本章附录 · 代码逐行解读</b><span>栈帧与文件读写 →</span></a>
+<footer><a href="#ch02B">← 02B　日志边界</a><a href="#ch02C">↑ 返回章首</a><button data-open="03">第 03 章提纲　数值误差与稳定性 →</button></footer>

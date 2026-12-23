@@ -61,12 +61,13 @@ F_H(F_L(c))&=G_H\lor(P_H\land G_L)\lor(P_H\land P_L\land c),\\
 <section id="results">
 <h2>实测输出与编译器的选择</h2>
 <p>以下是 Windows x86-64 上用 Zig 0.12.0-dev.1286 携带的 Clang 17.0.3、C++20 和 <code>-O2</code> 编译后，无参数运行的标准输出。<a href="results/adder.txt">查看原始记录 ↗</a></p>
-<pre class="terminal"><code>@@OUTPUT@@</code></pre>
+<pre class="terminal"><code id="adderOut">@@OUTPUT@@</code></pre>
 <p>前五行的箭头右侧是截断以后的无符号值，<code>signed</code> 是同一结果的补码读法。第一行的数学和为 128，但补码解码结果为 −128。它准确报告了 OF，故校验通过。</p>
 <p>8 位有 $256^2=65\,536$ 组有序输入，可全部枚举。32 位共有 $2^{64}$ 组，本次覆盖 8 个边界值的笛卡尔积，另用种子 42 的线性同余序列生成 100,000 对。固定种子便于复现，不能保证无偏或穷尽。一般情形的依据是第 4 节的不变式证明。</p>
 <h3>对照实验：把加法交还给编译器</h3>
+<p>如果第一次见到 EAX、方括号或 RET，可以先读第一篇的<a href="#ch02A">汇编入门实战</a>。用像素交换理解寄存器与内存，再回来对照下面的 LEA。</p>
 <p>程序中的 <code>add_native</code> 直接返回 <code>a + b</code>。用下列命令生成 Intel 语法汇编。节选保留实际指令，完整函数片段见 <a href="results/native.s">native.s</a>。</p>
-<pre><code>zig c++ -std=c++20 -O2 -S -masm=intel examples/adder.cpp -o adder.s
+<pre><code id="nativeAsm">zig c++ -std=c++20 -O2 -S -masm=intel examples/adder.cpp -o adder.s
 
 @@ASM@@</code></pre>
 <p>Windows x64 的前两个整数参数分别从 ECX 与 EDX 取低 32 位，结果经 EAX 返回。<code>lea</code> 按地址表达式计算和，方括号在这里不触发读内存。即使 RCX 与 RDX 的高位未知，也不会改变低 32 位的结果。<code>ret</code> 随后返回。</p>
@@ -76,13 +77,13 @@ F_H(F_L(c))&=G_H\lor(P_H\land G_L)\lor(P_H\land P_L\land c),\\
 <div class="codebar"><a href="examples/checked.cpp" download>↓ checked.cpp</a><button data-copy="checked">复制完整代码</button></div>
 <pre class="source" tabindex="0"><code id="checked">@@CHECKED@@</code></pre>
 <p>用与上面相同的 Windows 工具链构建并导出汇编。终端中第二条命令运行测试，第三条只生成汇编文件。</p>
-<pre><code>zig c++ -std=c++20 -Wall -Wextra -O2 examples/checked.cpp -o checked.exe
+<pre><code id="checkedCmd">zig c++ -std=c++20 -Wall -Wextra -O2 examples/checked.cpp -o checked.exe
 .\checked.exe
 zig c++ -std=c++20 -O2 -S -masm=intel examples/checked.cpp -o checked.s</code></pre>
 <p>以下是本机 <a href="results/checked.txt">运行输出</a>。输入按有符号十进制打印。第三行的 −1 用无符号数读是 4,294,967,295，最后一行两个负数的位串都是 <code>0x80000000</code>。</p>
-<pre class="terminal"><code>@@COUT@@</code></pre>
+<pre class="terminal"><code id="checkedOut">@@COUT@@</code></pre>
 <p>再看两段实际生成的 <a href="results/checked.s">函数指令</a>，这里只保留函数名和可执行指令。</p>
-<pre><code>@@CASM@@</code></pre>
+<pre><code id="checkedAsm">@@CASM@@</code></pre>
 <p>两个版本都用 <code>add ecx, edx</code>，同一个 32 位和写入 ECX，标志寄存器同时记录 CF 与 OF。无符号版本的 <code>setb al</code> 在 CF 为 1 时将 AL 设为 1，有符号版本的 <code>seto al</code> 则读取 OF。两条指令在条件不满足时都写 0。<code>mov</code> 将和写到第三个参数 R8 指向的地址，调用者从 AL 取得布尔结果。</p>
 <p>现在可以对照第 5 节的结论。两种解释共享同一条加法指令，选择不同的标志完成范围判断。试着遮住输出的最后两列，只用 $c_{31}$ 和 $c_{32}$ 还原四行结果。</p>
 <h3>性能实验该测什么？</h3>
@@ -94,7 +95,7 @@ zig c++ -std=c++20 -O2 -S -masm=intel examples/checked.cpp -o checked.s</code></
 <p>先在纸上写出结论，再打开解答。第 2 题可以用上面的单步实验验证。</p>
 <details><summary>01 · 证明　为什么加法逆元等于自身的 8 位编码只有两个？</summary><p>条件为 $2x\equiv0\pmod{256}$，即存在整数 $k$ 使 $2x=256k$，故 $x=128k$。在 $0\le x&lt;256$ 内只有 0 与 128。推广到 $n$ 位即 0 与 $2^{n-1}$。</p></details>
 <details><summary>02 · 手算　用 8 位相加 200 与 100，CF、OF 分别是多少？</summary><p>无符号和 300 的低八位是 44，CF 为 1。200 对应补码 −56，故补码数学和为 $-56+100=44$，OF 为 0。两种读法同样返回 <code>0010 1100</code>。</p></details>
-<details><summary>03 · 编程　怎样在没有更宽整数的情况下检查有符号加法？</summary><p>若 b 为正，先看 a 是否超过最大值减 b。若 b 为负，先看 a 是否小于最小值减 b。两次减法都在安全区间内，短路求值保证只算匹配的一项。</p><pre><code>#include &lt;climits&gt;
+<details><summary>03 · 编程　怎样在没有更宽整数的情况下检查有符号加法？</summary><p>若 b 为正，先看 a 是否超过最大值减 b。若 b 为负，先看 a 是否小于最小值减 b。两次减法都在安全区间内，短路求值保证只算匹配的一项。</p><pre><code id="checkedEx">#include &lt;climits&gt;
 bool checked_add(int a, int b, int&amp; out) {
     if ((b &gt; 0 &amp;&amp; a &gt; INT_MAX - b) ||
         (b &lt; 0 &amp;&amp; a &lt; INT_MIN - b)) return false;
@@ -112,4 +113,5 @@ bool checked_add(int a, int b, int&amp; out) {
 </ul>
 <aside class="note"><b>下一章的起点</b>对固定精度整数，相邻的可表示值总相差 1。若想在 32 位里同时装下星系的距离和原子的尺度，就必须放弃这种等间距。下一章从间距如何随指数变化开始。</aside>
 </section>
+<a class="code-end" href="#code01"><b>本章附录 · 代码逐行解读</b><span>查看源码、命令与汇编 →</span></a>
 <footer><a href="#top">↑ 返回章首</a><button data-open="02">下一章　浮点数与 IEEE 754 →</button></footer>

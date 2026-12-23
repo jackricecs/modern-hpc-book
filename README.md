@@ -8,10 +8,26 @@
 | --- | --- |
 | [01 从数学整数到机器整数](https://jackricecs.github.io/modern-hpc-book/#ch01) | 翻转位串、单步追踪进位和溢出 |
 | [02 浮点数与 IEEE 754](https://jackricecs.github.io/modern-hpc-book/#ch02) | 拖动舍入数轴、[编解码 binary32](https://jackricecs.github.io/modern-hpc-book/#codec)、对照 FMA |
+| [02A 汇编入门](index.html#ch02A) | 逐条交换 BGRA 通道，检查 PCM16 的符号扩展 |
+| [02B 汇编分支](index.html#ch02B) | 输入一段日志，观察 CMP、条件跳转与 UTF-8 字节偏移 |
+| [02C 汇编调用](index.html#ch02C) | 追踪调用栈，在本地导出截止到最后一个 LF 的日志副本 |
 
 只想阅读，下载 `modern-hpc-book.html` 后双击打开。需要编译实验，下载完整 ZIP 并解压，双击其中的 [index.html](index.html)。两种方式都无需服务、网络或 Node。用 Ctrl+K 搜索正文与代码。字号、主题与分章阅读位置使用浏览器本地存储，禁用存储或更改路径可能无法续读。
 
+已开放的五章均有代码附录。点击代码块旁的「逐行解读」，或从章首进入。可按函数跳转、点击行号定位、切换「只看代码」，也可用「回到原文」对照完整程序。Ctrl+K 同时搜索解读。
+
 第三章起和数学附录目前提供提纲。参阅 [全书大纲](docs/OUTLINE.md) 和 [编写指南](docs/GUIDE.md)。
+
+## 第一篇的汇编实战
+
+02A 至 02C 的浏览器实验以 JavaScript 模拟指令效果，支持前进、回退和按行跳转。手写汇编使用 Windows x64 调用约定、Intel 语法及 Windows 栈展开声明。在项目根目录的 Windows x64 PowerShell 中单独构建这三组示例。若没有 build 目录，先运行 `New-Item -ItemType Directory build`。
+
+    zig c++ -std=c++20 -O2 examples/channels.cpp examples/channels.s -o build/channels.exe
+    zig c++ -std=c++20 -O2 examples/find_lf.cpp examples/find_lf.s -o build/find_lf.exe
+    zig c++ -std=c++20 -O2 examples/logcut.cpp examples/prefix.s examples/find_lf.s -o build/logcut.exe
+    node tests/logcut.cjs
+
+本地使用 Zig 0.12.0-dev.1286+cc394431a 验证了图像、音频、33,152 个搜索区间和 8 组日志快照，并测试超限与拒绝覆盖。运行 `.\build\logcut.exe source.log complete.log` 可从 16 MiB 以内的 UTF-8 或 ASCII 普通日志快照导出完整行。目标文件须尚不存在。最后一条缺 LF 的记录会被丢弃，即使内容可解析。网页的[本地文件练习](index.html#cutLab)也可完成同一任务。
 
 ## 原生 C++20 实验
 
@@ -54,7 +70,9 @@ Linux 可将 zig c++ 换成 g++，运行 ./float32.exe。MSVC 使用 /std:c++20 
     node tools/standalone.cjs
     node tools/test.cjs --browser
 
-最后一条生成本地 test-reader.html。在现代浏览器打开，标题应变为 TEST_PASS。临时测试页面不入库。测试覆盖位运算、浮点边界、控件、搜索、目录和跨章导览。样式与交互脚本在 assets/。KaTeX 0.16.22 静态资源和构建脚本位于 assets/katex，详见 [MIT 许可](assets/katex/LICENSE)。构建工具会预渲染公式，阅读时只需 CSS 和字体。
+最后一条生成本地 test-reader.html。在现代浏览器打开，标题应变为 TEST_PASS。临时测试页面不入库。测试覆盖位运算、浮点边界、控件、搜索、目录、跨章导览、附录行号和正文回跳。样式与交互脚本在 assets/。KaTeX 0.16.22 静态资源和构建脚本位于 assets/katex，详见 [MIT 许可](assets/katex/LICENSE)。构建工具会预渲染公式，阅读时只需 CSS 和字体。
+
+逐行说明保存在 `chapters/*-code.md`。一级标题依次写正文代码块的 id 和分组名，二级标题写全书唯一的跳转锚点和小节名。用 `> ` 引出例子，再按「原行号 空格 解释」逐行编写。构建时从正文代码块和 `tools/commands.cjs` 取原文，并校验每个非空行是否按顺序恰好出现一次。修改源码后请同步核对解释与单步实验的行号。
 
 ## 自动构建和发布
 

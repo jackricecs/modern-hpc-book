@@ -16,8 +16,9 @@
 </div><div id="progress"></div></header>
 <div class="layout">
 <aside id="side">
+<nav id="codeToc" aria-label="代码目录" hidden></nav>
 <div class="bar"><b>全书目录</b><button id="expand">展开全部</button></div>
-<small>12 篇　60 章　6 份附录</small>
+<small>12 篇 · 60 主章 · 3 实战章 · 6 附录</small>
 <button id="outline">浏览详细大纲 ↗</button>
 <a class="jump" id="offline" hidden href="https://github.com/jackricecs/modern-hpc-book/releases/latest/download/modern-hpc-book.html">↓ 下载单文件离线版</a>
 <details id="compact"><summary>本章导航</summary><nav id="compactToc"></nav><button id="compactResume" hidden>继续阅读</button></details>
@@ -33,11 +34,16 @@
 <a class="jump" href="examples/adder.cpp" download>↓　下载 C++ 源码</a></div>
 <div data-links="02" hidden><a class="jump" href="#codec">▷　打开浮点编解码器</a>
 <a class="jump" href="examples/float32.cpp" download>↓　下载 C++ 源码</a></div>
+<div data-links="02A" hidden><a class="jump" href="#pixel-lab">▷　单步换色</a><a class="jump" href="examples/channels.s" download>↓　channels.s</a></div>
+<div data-links="02B" hidden><a class="jump" href="#scan-lab">▷　追踪条件跳转</a><a class="jump" href="examples/find_lf.s" download>↓　find_lf.s</a></div>
+<div data-links="02C" hidden><a class="jump" href="#stack-lab">▷　追踪调用栈</a><a class="jump" href="examples/prefix.s" download>↓　prefix.s</a></div>
 </aside>
 </div>
 <dialog id="popup"><div class="dialoghead"><b id="caption"></b><button id="close" aria-label="关闭">×</button></div><div id="pane"></div></dialog>
 <script id="catalog" type="application/json">@@PARTS@@</script>
+<script id="toolCommands" type="application/json">@@COMMANDS@@</script>
 <script>window.guide=@@GUIDE@@</script>
+<script src="assets/assembly.js"></script>
 <script src="assets/book.js"></script>
 <script src="assets/float32.js"></script>
 </body></html>

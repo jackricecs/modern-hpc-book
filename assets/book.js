@@ -37,13 +37,14 @@ function show(name,html){
 function jump(id){
   if(popup.open)popup.close();
   hideSide();
+  if($(id).closest('.only-code'))walkTools.querySelector('button').click();
   if(location.hash==='#'+id)$(id).scrollIntoView();
   else location.hash=id;
 }
 $('close').onclick=()=>popup.close();
 popup.onclick=e=>{if(e.target===popup)popup.close()};
 function outline(){
-  show('全书大纲 · 12 篇 / 60 章 / 6 份附录',parts.map(p=>'<h3>'+safe(caption(p))+'</h3>'+
+  show('全书大纲 · 12 篇 / 60 主章 / 3 实战章 / 6 份附录',parts.map(p=>'<h3>'+safe(caption(p))+'</h3>'+
     p.items.map(c=>'<button class="result" data-open="'+c.id+'"><b>'+qTitle(c)+'</b><small>'+(published(c)?'可阅读':'提纲')+'</small><div>'+safe(c.topics)+'</div></button>').join('')+(p.project?'<p>篇末工程　'+safe(p.project)+'</p>':'')).join(''));
 }
 $('outline').onclick=outline;
@@ -69,14 +70,22 @@ async function copy(btn){
   }
   setTimeout(()=>btn.textContent=old,1600);
 }
-const sectionNum=(article,i)=>Number(article.dataset.chapter)+'.'+(i+1);
-const passages=articles.flatMap(article=>all('section',article).flatMap((s,i)=>all('p,h3,li,pre,summary,tr,.katex-display',s).map(el=>{
+const sectionNum=(article,i)=>article.dataset.chapter.replace(/^0/,'')+'.'+(i+1);
+const passages=articles.filter(a=>!a.classList.contains('appendix')).flatMap(article=>all('section',article).flatMap((s,i)=>all('p,h3,li,pre,summary,tr,.katex-display',s).map(el=>{
   const t=el.cloneNode(true);
   all('.katex-html',t).forEach(x=>x.remove());
   return {id:s.id,label:sectionNum(article,i)+'  '+s.querySelector('h2').textContent,text:t.textContent.replace(/\s+/g,' ')};
 })));
+for(const s of all('.walk')){
+  const label='第 '+s.closest('article').dataset.chapter+' 章附录 · '+s.dataset.label+' · '+s.querySelector('h2').textContent;
+  passages.push({id:s.id,label,text:s.querySelector('p').textContent});
+  for(const row of all('.pair',s)){
+    passages.push({id:row.id,label:'附录 · '+s.dataset.label+' L'+row.querySelector('a').textContent,
+      text:row.querySelector('code').textContent+'　'+row.querySelector('.annotation').textContent});
+  }
+}
 function find(){
-  show('搜索正文、源代码和全书提纲','<input id="query" placeholder="试试 补码、ripple 或 Highway" aria-label="关键字"><div id="hits"></div>');
+  show('搜索正文、代码解读和全书提纲','<input id="query" placeholder="试试 补码、ripple 或 Highway" aria-label="关键字"><div id="hits"></div>');
   const input=$('query');input.focus();
   input.oninput=()=>{
     const q=input.value.trim().toLowerCase();
@@ -107,25 +116,56 @@ function font(){document.documentElement.style.setProperty('--body',[17,19,21,15
 font();
 $('font').onclick=()=>{size=(size+1)%4;font();save('size',size)};
 const maxScroll=()=>document.documentElement.scrollHeight-innerHeight;
-let current,sections,timer,progressKey;
+let current,sections,timer,progressKey,walkTools,activeWalk;
+function setupWalk(id){
+  let label='';
+  current.classList.remove('only-code');
+  const toggle=walkTools.querySelector('button');
+  toggle.setAttribute('aria-pressed','false');
+  toggle.textContent='只看代码';
+  $('codeToc').innerHTML='<a class="walk-home" href="#code'+id+'">第 '+id+' 章附录 · 逐行解读</a>'+sections.map(s=>{
+    const heading=label===s.dataset.label?'':'<b>'+safe(s.dataset.label)+'</b>';
+    label=s.dataset.label;
+    return heading+'<a href="#'+s.id+'">'+safe(s.querySelector('h2').textContent)+'<small>'+s.dataset.range+'</small></a>';
+  }).join('');
+  $('codeToc').onclick=hideSide;
+  walkTools.querySelector('select').onchange=e=>jump(e.target.value);
+  toggle.onclick=e=>{
+    const first=all('.pair',current).find(r=>r.getBoundingClientRect().bottom>145);
+    const y=first?.getBoundingClientRect().top;
+    const compact=current.classList.toggle('only-code');
+    e.currentTarget.setAttribute('aria-pressed',compact);
+    e.currentTarget.textContent=compact?'显示解读':'只看代码';
+    if(first&&y<innerHeight)scrollBy(0,first.getBoundingClientRect().top-y);
+    progress();
+  };
+}
 function route(){
   const target=$(location.hash.slice(1));
   const article=target?.closest('article')||articles[0];
+  const from=activeWalk;
   if(current!==article){
     if(current)stop();
     current=article;
     const id=article.dataset.chapter;
+    walkTools=article.querySelector('.walk-tools');
+    activeWalk=null;
+    document.body.classList.toggle('reading-code',!!walkTools);
+    $('codeToc').hidden=!walkTools;
+    $('side').scrollTop=0;
     articles.forEach(a=>a.hidden=a!==current);
     all('[data-links]').forEach(el=>el.hidden=el.dataset.links!==id);
     all('#tree button').forEach(b=>{
       if(b.classList.toggle('current',b.dataset.open===id))b.setAttribute('aria-current','page');
       else b.removeAttribute('aria-current');
     });
-    document.title=id+' '+article.querySelector('h1').textContent+' · '+document.querySelector('.subtitle').textContent;
+    document.title=id+(walkTools?' 附录 · 逐行解读 · ':' ')+article.querySelector('h1').textContent+' · '+document.querySelector('.subtitle').textContent;
     sections=all('section',article);
-    $('compactToc').innerHTML=$('toc').innerHTML=sections.map((s,i)=>
-      '<a href="#'+s.id+'"><span>'+sectionNum(article,i)+'</span>'+safe(s.querySelector('h2').textContent)+'</a>').join('');
-    progressKey=id==='01'?'progress':'progress:'+id;
+    if(walkTools)setupWalk(id);
+    else $('compactToc').innerHTML=$('toc').innerHTML=sections.map((s,i)=>
+      '<a href="#'+s.id+'"><span>'+sectionNum(article,i)+'</span>'+safe(s.querySelector('h2').textContent)+'</a>').join('')+
+      '<a href="#code'+id+'"><span>附录</span>代码逐行解读 →</a>';
+    progressKey=walkTools?article.id:id==='01'?'progress':'progress:'+id;
     const last=Number(read(progressKey));
     for(const b of [$('resume'),$('compactResume')]){
       b.hidden=!(last>0.008);
@@ -133,7 +173,13 @@ function route(){
       b.onclick=()=>{hideSide();scrollTo(0,last*maxScroll());$('resume').hidden=$('compactResume').hidden=true};
     }
   }
-  if(target)target.scrollIntoView();
+  if(target?.closest('details'))target.closest('details').open=true;
+  if(from&&target?.id==='block-'+from.dataset.block){
+    if(from.dataset.compiler)document.querySelector('[data-tool="'+from.dataset.compiler+'"]').click();
+    const line=Number(from.dataset.range.split('–')[0]);
+    target.scrollTop=(line-1)*parseFloat(getComputedStyle(target).lineHeight);
+  }
+  if(target)(target.closest('pre')||target).scrollIntoView();
   else if(!location.hash)scrollTo(0,0);
   progress();
 }
@@ -141,8 +187,19 @@ function progress(){
   const v=Math.min(1,Math.max(0,scrollY/Math.max(1,maxScroll())));
   $('progress').style.width=v*100+'%';$('percent').textContent=Math.round(100*v)+'%';
   document.querySelector('progress').value=v*100;
-  let idx=0;sections.forEach((s,i)=>{if(s.getBoundingClientRect().top<=125)idx=i});
-  all('#toc a').forEach((a,i)=>a.classList.toggle('active',i===idx));
+  let idx=0;sections.forEach((s,i)=>{if(s.getBoundingClientRect().top<=(walkTools?175:125))idx=i});
+  if(!walkTools)all('#toc a').forEach((a,i)=>a.classList.toggle('active',i===idx));
+  else if(activeWalk!==sections[idx]){
+    activeWalk=sections[idx];
+    $('codeToc').querySelector('.active')?.classList.remove('active');
+    const link=$('codeToc').querySelector('[href="#'+activeWalk.id+'"]');
+    link.classList.add('active');
+    const side=$('side');
+    if(link.offsetTop<side.scrollTop||link.offsetTop+link.offsetHeight>side.scrollTop+side.clientHeight)
+      side.scrollTop=link.offsetTop-side.clientHeight/2;
+    walkTools.querySelector('select').value=activeWalk.id;
+    walkTools.querySelector('.origin').href='#block-'+activeWalk.dataset.block;
+  }
   return v;
 }
 addEventListener('scroll',()=>{
@@ -153,7 +210,6 @@ addEventListener('scroll',()=>{
 addEventListener('pagehide',()=>{if(scrollY>0)save(progressKey,progress())});
 addEventListener('resize',progress);
 addEventListener('hashchange',route);
-route();
 
 // One byte, two decoding rules.
 let byte=128;
@@ -237,15 +293,12 @@ $('width').onchange=()=>{n=Number($('width').value);setCase(0)};
 $('a').oninput=$('b').oninput=setup;
 all('[data-case]').forEach(b=>b.onclick=()=>setCase(Number(b.dataset.case)));
 setup();
-const opts={
-  zig:['PowerShell，需将 Zig 加入 PATH','zig c++ -std=c++20 -Wall -Wextra -O2 examples/adder.cpp -o adder.exe\n.\\adder.exe\n.\\adder.exe 4294967295 1'],
-  msvc:['Visual Studio x64 开发者 PowerShell','cl /std:c++20 /EHsc /O2 /W4 examples\\adder.cpp /Fe:adder.exe\n.\\adder.exe\n.\\adder.exe 4294967295 1'],
-  gcc:['Linux 或 WSL，需安装 G++','g++ -std=c++20 -Wall -Wextra -O2 examples/adder.cpp -o adder\n./adder\n./adder 4294967295 1'],
-  clang:['Linux 或 macOS，需安装 Clang++','clang++ -std=c++20 -Wall -Wextra -O2 examples/adder.cpp -o adder\n./adder\n./adder 4294967295 1'],
-  cmake:['CMake 3.20+，需可用的 C++ 编译器','cmake -S . -B build -DCMAKE_BUILD_TYPE=Release\ncmake --build build --config Release\nctest --test-dir build -C Release -V']
-};
+const opts=JSON.parse($('toolCommands').textContent);
 all('[data-tool]').forEach(b=>b.onclick=()=>{
   all('[data-tool]').forEach(x=>x.classList.toggle('active',x===b));
   [$('terminal').textContent,$('commands').textContent]=opts[b.dataset.tool];
+  $('read-commands').href='#run-'+b.dataset.tool;
 });
 document.querySelector('[data-tool=zig]').click();
+initAssembly();
+route();

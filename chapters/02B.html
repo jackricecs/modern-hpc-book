@@ -1,0 +1,68 @@
+<header class="hero">
+<div class="eyebrow"><b>CHAPTER 02B</b><i></i>第一篇 · 汇编实战 2 / 3</div>
+<h1>汇编分支：扫描日志边界</h1>
+<p>日志采集器收到一块数据，里面可能有十条记录，也可能只有半行。要把第一条完整记录送给解析器，最远能读到哪里？</p>
+<div class="meta"><span>接续 02A</span><span>比较与循环</span><span>Windows x64</span><a href="#code02B">附录 · 逐行解读 →</a></div>
+</header>
+<section id="lf-contract">
+<h2>先约定找不到时返回什么</h2>
+<p>这一章处理按换行符 LF 分隔的字节流。LF 的数值是十进制 10，十六进制 0A，C++ 字符写作 <code>'\n'</code>。在 Windows 常见的 CRLF 里，前面还有一个 0D。只要以 LF 为终点，这两种行尾都能保留。</p>
+<p>函数 <code>find_lf(p, n)</code> 接收起始地址和可读字节数，返回从 0 开始的第一个 LF 的位置。没有找到就返回 n，因为 n 本身永远不可能是合法下标。调用者只需判断返回值是否小于 n。约定 n 为 0 时允许传空指针。</p>
+<table><thead><tr><th>收到的字节</th><th>n</th><th>返回</th><th>调用者怎么做</th></tr></thead><tbody>
+<tr><td>空块</td><td>0</td><td>0</td><td>不用读内存</td></tr>
+<tr><td>0A</td><td>1</td><td>0</td><td>得到一条空行，仍消费 1 字节</td></tr>
+<tr><td>4F 4B 0D 0A 58</td><td>5</td><td>3</td><td>交出 OK 和行尾，留下 X</td></tr>
+<tr><td>4F 4B</td><td>2</td><td>2</td><td>要等下一块才能确认行尾</td></tr>
+</tbody></table>
+<p>字节 00 在日志里也可能出现。以零结尾的字符串搜索会在那里停下，而这个接口只相信显式长度。若缓冲区中含有 UTF-8 中文，返回的仍然是<strong>字节偏移</strong>。“猫”占三个 UTF-8 字节，因此紧跟它的 LF 在位置 3。</p>
+</section>
+<section id="lf-branch">
+<h2>读懂比较之后的两条路</h2>
+<p>CPU 按指令地址前进。遇到条件跳转时，要根据标志位决定继续向下，还是转到某个标签。标签是汇编器为一处地址取的名字。先把一个循环画成三问。还有数据吗？当前字节是 LF 吗？如果都允许继续，下一个位置在哪里？</p>
+<p><code>cmp rax, rdx</code> 按左减右设置标志，差值不会写回 RAX。可以把 ZF 看作“差是零吗”，把这里的 CF 看作“无符号减法需要借位吗”。第一章加法中 CF 记录进位，这里做减法，含义随操作而变。</p>
+<table><thead><tr><th>i 与 n</th><th>CF</th><th>ZF</th><th>JAE 跳走？</th></tr></thead><tbody>
+<tr><td>2 与 3</td><td>1</td><td>0</td><td>否，还能读下标 2</td></tr>
+<tr><td>3 与 3</td><td>0</td><td>1</td><td>是，正好到末尾</td></tr>
+<tr><td>4 与 3</td><td>0</td><td>0</td><td>是，已越过边界</td></tr>
+</tbody></table>
+<p><code>jae</code> 表示无符号大于或等于，条件是 CF 为 0。第二个比较改成“当前字节减 10”，紧随的 <code>je</code> 只看 ZF 是否为 1。它看到的是刚刚比较字节产生的标志。读跳转时，向上找最近一次<strong>写了所需标志</strong>的指令。</p>
+<aside class="note"><b>为什么不写 jge？</b>JGE 用有符号次序。想象把所有位都为 1 的 64 位索引与 3 比较。按无符号解释，它已经超过上界。按补码解释，它却是 −1。长度和下标是 size_t，这里要用无符号条件。</aside>
+</section>
+<section id="lf-loop">
+<h2>用八条指令搭起扫描循环</h2>
+<p>先跟着纸面走。RCX 固定指向第一格，RDX 是总长，RAX 既是正在查看的位置，也是最终的返回值。标签和以点开头的声明不算执行步数。函数有八条机器指令，其中循环体从第一条 CMP 到 JMP 共六条。</p>
+<div class="codebar"><a href="examples/find_lf.s" download>↓ find_lf.s</a><button data-copy="lfAsm">复制汇编</button></div>
+<pre><code id="lfAsm">@@EXAMPLE:find_lf.s@@</code></pre>
+<p><code>xor eax, eax</code> 把每一位与自身异或，得到零。写 EAX 也清空 RAX 的高半。此后每一圈先查边界，再读字节。没有匹配时 <code>inc rax</code> 前进一格，<code>jmp</code> 无条件回到循环头。找到或用完两条路径最终都用 RET 离开。</p>
+<p>若收到 <code>41 0A 42</code>，第一圈在位置 0 比较 65 与 10，ZF 为 0。第二圈到位置 1，比较 10 与 10，ZF 为 1。JE 直接转到出口，RAX 仍为 1。最后一个 42 完全不需要读取。</p>
+</section>
+<section id="scan-lab">
+<h2>单步实验：哪次比较决定跳转</h2>
+<p>选“缺少换行”，走到 RAX 与 RDX 相等的时候。预测下一步会不会访问灰色边界格。再改成“空行开头”，比较两次退出时 RAX 的含义。也可以输入一小段文字，用回车插入真实的换行。</p>
+<div class="lab asm-lab" id="lfTrace"></div>
+<p>容易混淆的地方是 INC 会改变 ZF，却保留 CF。本程序回到循环头后，CMP 会重写这两个标志，因此可以逐圈独立判断。如果在字节比较和 JE 之间插入 INC，JE 看到的就成了递增的结果。</p>
+</section>
+<section id="lf-proof">
+<h2>证明它不会多读一个字节</h2>
+<p>每次到达 .Lnext 时记 RAX 为 i。我们要同时维持两件事，<strong>0 ≤ i ≤ n</strong>，并且区间 [0, i) 里没有 LF。初始 i 为零，这个区间为空，所以两件事都成立。</p>
+<ol><li>i 等于 n 就直接返回，此时已经检查完整个区间。</li><li>否则 i 小于 n，才允许读 p[i]。如果读到 LF，前面的区间都不匹配，当前 i 必然是第一次命中。</li><li>若不等于 LF，已经排除的位置多了一个。递增后 i 仍不超过 n，再次满足循环条件。</li></ol>
+<p>每次回跳，剩余字节数 n−i 至少减少 1，因此一定结束。若命中下标 k，读取 k+1 个字节，否则读取 n 个。最坏时间随 n 线性增长，额外存储固定。前提是调用者提供的长度真实，n 大于零时 p 指向至少 n 个可读字节。</p>
+<h3>下一块到来时怎么办</h3>
+<p>假设收到的两块依次是 <code>OK\r</code> 和 <code>\nX</code>。第一块中找不到 LF，先保留它。第二块在位置 0 命中，连同暂存的三个字节，刚好恢复完整的 CRLF 行。若只把两块分开处理，第一段内容就丢了。实际采集器还要限制单行长度，并规定遇到超长行时如何处理。</p>
+</section>
+<section id="lf-check">
+<h2>用标准库当对照，找出边界错误</h2>
+<p>生产程序做这种单字节搜索时，先考虑已有的 <code>std::memchr</code>。它在给定长度内寻找指定字节，命中时交回地址，未命中时给出空指针。我们用它检验汇编的每一段结果。练习的目标是读懂边界判断。没有做计时，不能据此宣称手写循环更快。</p>
+<div class="codebar"><a href="examples/find_lf.cpp" download>↓ find_lf.cpp</a><button data-copy="lfCpp">复制测试</button></div>
+<pre class="source" tabindex="0"><code id="lfCpp">@@EXAMPLE:find_lf.cpp@@</code></pre>
+<pre><code id="lfCmd">zig c++ -std=c++20 -O2 examples/find_lf.cpp examples/find_lf.s -o find_lf.exe
+.\find_lf.exe
+$LASTEXITCODE</code></pre>
+<p>Windows x64 PowerShell 下通过时退出码为 0。测试覆盖 33,152 个起点和长度组合，另查空指针配零长度、行内零字节和多次换行。结果相同只能确认返回值。是否会在末尾额外读取一次，还要核对上面的控制流。</p>
+<details><summary>练习 1　如果把 JAE 改成 JA，哪一种输入就足以暴露问题？</summary><p>零长度。JA 只在严格大于时跳走。0 与 0 比较后仍会执行加载，程序就尝试读取一个不属于输入的字节。先用纸笔推演，保留原来的边界检查。</p></details>
+<details><summary>练习 2　怎样找 CSV 的第一列结束位置？</summary><p>若输入协议明确禁止引号和转义，比较字节可换成逗号的 44，同时要约定遇到行尾或文件末尾的行为。完整 CSV 允许引号内出现逗号甚至换行，需要记录当前是否在引号中。</p></details>
+<details><summary>练习 3　为什么消费位置一定是返回值加 1？</summary><p>只在返回值小于 n 时才能加 1。返回值是 LF 的下标，消费长度还要包括它本身。若块以 LF 开头，消费 0 字节会让外层循环永远停在同一行。</p></details>
+<p>查阅 <a href="https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html">Intel 软件开发者手册</a>卷 2 的 CMP、Jcc 和 INC，把条件表中 JE、JAE、JA 所需的标志圈出来。对照 <a href="https://en.cppreference.com/w/cpp/string/byte/memchr">std::memchr</a> 的返回约定。</p>
+</section>
+<a class="code-end" href="#code02B"><b>本章附录 · 代码逐行解读</b><span>循环与测试 →</span></a>
+<footer><a href="#ch02A">← 02A　图像偏色</a><a href="#ch02B">↑ 返回章首</a><button data-open="02C">02C　导出完整日志 →</button></footer>

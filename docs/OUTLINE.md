@@ -1,11 +1,14 @@
 # 现代高性能计算的数学与底层实现
 The Mathematics and Low-Level Implementation of Modern High-Performance Computing
 
-从单条 CPU 指令到大语言模型推理引擎。全书按 12 篇、60 章和 6 份数学附录规划。第一、二章已开放，其余为课程设计。章节后的条目为核心知识点，★ 标出篇末工程。
+从单条 CPU 指令到大语言模型推理引擎。全书按 12 篇、60 个主章、3 个汇编实战章和 6 份数学附录规划。第一、二章与 02A 至 02C 已开放。章节后的条目为核心知识点，★ 标出篇末工程。
 
 ## 01 数字的数学本质与计算机表示
 01 从数学整数到机器整数｜位置计数法、进制转换、剩余类环、补码、整数提升、溢出与未定义行为、全加器、32 位逐位进位
 02 浮点数与 IEEE 754｜实数离散化、规格化与次正规数、ULP、Machine Epsilon、NaN、Infinity、负零、舍入、FMA、浮点编解码器
+02A 汇编入门：修正图像偏色｜x86-64、Intel 语法、寄存器、寻址、RGBA 与 BGRA、读写内存、PCM16、符号扩展
+02B 汇编分支：扫描日志边界｜CMP、ZF、CF、条件跳转、循环不变式、LF 与 CRLF、UTF-8 字节偏移、memchr
+02C 汇编调用：导出完整日志｜Windows x64 ABI、栈帧、影子空间、CALL 与 RET、保存寄存器、跨语言链接、logcut
 03 数值误差与稳定性｜相对与绝对误差、条件数、前向与后向误差、灾难性消去、Kahan 与 Pairwise Summation、并行归约、一亿项求和实验
 04 位运算与高性能整数算法｜布尔代数、Bit Twiddling、SWAR、Popcount、CLZ、CTZ、位域重排、常数除法、Bitmap 与整数编码
 05 低精度数值格式｜FP64、FP32、FP16、BF16、TF32、FP8 E4M3 与 E5M2、INT8、INT4、FP4、MXFP4、NVFP4、Microscaling

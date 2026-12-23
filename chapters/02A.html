@@ -1,0 +1,75 @@
+<header class="hero">
+<div class="eyebrow"><b>CHAPTER 02A</b><i></i>第一篇 · 汇编实战 1 / 3</div>
+<h1>汇编入门：修正图像偏色</h1>
+<p>相机拍到的是橙色路牌，预览窗口里却成了蓝色。绿色和透明度都正常。给你一行原始像素，能否只动两个字节，把颜色换回来？</p>
+<div class="meta"><span>零汇编基础</span><span>Windows x64</span><span>Intel 语法</span><a href="#code02A">附录 · 逐行解读 →</a></div>
+</header>
+<aside class="note"><b>第一次读汇编，可以只盯住一条指令</b>先回答三个问题。数据从哪里来？一次搬多少？谁会被改写？本章先读写字节，<a href="#ch02B">下一章</a>再判断何时停，最后<a href="#ch02C">把函数接进一个日志工具</a>。网页实验无需安装编译器。</aside>
+<section id="asm-first">
+<h2>从一个像素认识内存</h2>
+<p>内存可以看成一排按地址编号的格子。每格存一个字节，也就是 8 位。这里让每个像素占四格，依次存红、绿、蓝和透明度，简写为 RGBA。每个通道的数值范围是 0 到 255。</p>
+<p>相机交给我们的顺序是 BGRA。第二个像素在内存里依次是 <code>14 3C E6 FF</code>，按十进制读就是 20、60、230、255。原来的红色强度是 230，显示端却把它放进了蓝色。交换第一个和第三个字节，得到 <code>E6 3C 14 FF</code>，就能交给 RGBA 显示端。</p>
+<div class="scroll"><table><thead><tr><th>同四个字节</th><th>红 R</th><th>绿 G</th><th>蓝 B</th><th>透明度 A</th></tr></thead><tbody>
+<tr><td>按 RGBA 误读</td><td>20</td><td>60</td><td>230</td><td>255</td></tr>
+<tr><td>按 BGRA 读取</td><td>230</td><td>60</td><td>20</td><td>255</td></tr>
+</tbody></table></div>
+<p>先确认数据已经解码成像素。JPEG、PNG 文件的字节包含压缩数据和格式信息，不能按四字节直接交换。这里假定每个像素恰好四字节，行尾可能有额外的对齐填充。</p>
+</section>
+<section id="asm-register">
+<h2>第一次读 mov</h2>
+<p>寄存器是 CPU 中有名字的小块存储。先把 <code>mov al, byte ptr [rcx + rdx*4]</code> 从右往左读。用 RCX 和 RDX 算出一个地址，从这个地址读一个字节，复制到 AL。原来的内存仍在那里。</p>
+<table><thead><tr><th>这一部分</th><th>在本例中的作用</th></tr></thead><tbody>
+<tr><td><code>mov</code></td><td>复制。Intel 语法中目的在左，源在右。</td></tr>
+<tr><td><code>rcx</code></td><td>本行首字节的地址。示意值 0x1000，其中 0x 表示十六进制。</td></tr>
+<tr><td><code>rdx</code></td><td>从 0 开始的像素编号。第二个像素的编号是 1。</td></tr>
+<tr><td><code>[rcx + rdx*4]</code></td><td>在这条 MOV 里，方括号要求去算出的地址取数据。乘 4 把像素编号换成字节偏移。</td></tr>
+<tr><td><code>byte ptr</code></td><td>指明内存操作宽度是 1 字节。地址本身仍按 64 位计算。</td></tr>
+<tr><td><code>al</code></td><td>RAX 的最低 8 位。这里只改这 8 位。</td></tr>
+</tbody></table>
+<p>为什么参数会在 RCX 和 RDX？C++ 调用 <code>swap_rb(row, i)</code> 前，按 Windows x64 调用约定把指针和 64 位索引放进这两个寄存器。CPU 看见的是数字，本例的函数签名和调用约定赋予它们含义。Linux x86-64 常用的 System V ABI 对这两个参数通常用 RDI 和 RSI。本系列的手写源码采用 Windows 版本。</p>
+<h3>寄存器名也说明宽度</h3>
+<p>RAX、EAX、AX、AL 指向同一个通用寄存器的 64、低 32、低 16、低 8 位。若原值为 <code>1122334455667788</code>，写 AL 为 FF 后变成 <code>11223344556677FF</code>。写 EAX 为 1 则变成 <code>0000000000000001</code>。在 64 位模式下写 32 位通用寄存器会清掉高 32 位。R8B 是 R8 的低 8 位，同样可以暂存一个通道。</p>
+<p>把 RDX 换成 1 代入。首通道在 0x1004，第二个颜色通道在 0x1005，第三个在 0x1006。把下一条指令的来源换成 <code>[rcx + rdx*4 + 2]</code>，就读到了要和第一格互换的字节。一般的寻址形式是基址加索引乘比例再加常数，比例可选 1、2、4、8。</p>
+</section>
+<section id="pixel-lab">
+<h2>单步实验：先读两次，再写两次</h2>
+<p>显示器始终按 RGBA 解释下方内存。先选第二个像素。每次前进一步，留意寄存器和色块中谁先改变。第三步之后会暂时出现一种中间色，试着解释原因。</p>
+<div class="lab asm-lab" id="pixelTrace"></div>
+<p>第三步时两个位置暂时都存着原来的第三通道。幸好第一通道还在 AL 里，第四步可以把它写回。如果第一步就直接覆盖原值，之后再从相同位置读，两个通道就会永久变得相同。对这类交换，先标出每个旧值的最后一次使用，往往就能找到问题。</p>
+</section>
+<section id="asm-channels">
+<h2>把四条搬运指令写成函数</h2>
+<p>看文件时先找带冒号的名字，它标出函数入口。从 <code>swap_rb:</code> 读到第一条 <code>ret</code> 就够了。以点开头的几行由汇编器处理，帮助它理解语法、代码段和对外公开的名字。处理器不会执行这些声明。</p>
+<div class="codebar"><a href="examples/channels.s" download>↓ channels.s</a><button data-copy="channelsAsm">复制汇编</button></div>
+<pre><code id="channelsAsm">@@EXAMPLE:channels.s@@</code></pre>
+<p>两条加载把旧值暂存在 AL 和 R8B，随后两条存储的方括号都在左边。单条普通 MOV 不能把两个显式内存位置直接作为源和目的。<code>ret</code> 让调用者从原来的调用点之后继续执行。这个函数的效果留在内存里，不需要通过寄存器返回颜色。</p>
+<h3>给整张图换色时，别把行尾当像素</h3>
+<p>例如图像宽 3 个像素，每行有效数据 12 字节，实际行距却是 16 字节。第二行首地址应是 0x1010，简单加 12 会落在 0x100C 的填充区。先用图像接口提供的行距找到行首，再对这一行的有效列调用函数。进入函数前要保证 i 小于宽度，整行可写。汇编里的方括号不会替你检查边界。</p>
+</section>
+<section id="asm-audio">
+<h2>换个场景：为什么音频波形突然跳高</h2>
+<p>假设音频已经解码为小端、有符号的 16 位 PCM，采样值 −128 的两个字节是 <code>80 FF</code>。低地址的 80 放在数值的低八位，拼起来是 FF80。这里的任务是把它交给返回 32 位 int 的函数。</p>
+<table><thead><tr><th>从同一地址读取</th><th>EAX</th><th>按 int 解读</th></tr></thead><tbody>
+<tr><td>零扩展 MOVZX</td><td>0000FF80</td><td>65408</td></tr>
+<tr><td>符号扩展 MOVSX</td><td>FFFFFF80</td><td>−128</td></tr>
+</tbody></table>
+<p>回看文件末尾的 <code>sample16</code>。word ptr 指定读取两字节，索引也乘 2。MOVSX 将第 15 位复制到第 16 至 31 位，得到正确的 int。写 EAX 仍清零 RAX 高 32 位，所以观察调试器时应根据返回类型读 EAX。若接口改成 64 位有符号返回值，就要把符号扩展做到 64 位。</p>
+<p>在交错立体声中，数据依次排列为左 0、右 0、左 1、右 1。第 k 帧右声道的采样编号为 2k+1，距离首地址 4k+2 字节。声道数决定索引，样本宽度决定比例，符号性决定扩展方式。</p>
+</section>
+<section id="channels-run">
+<h2>动手验证与排错</h2>
+<p>下面的 C++ 负责准备数据和检查结果。第一次可以跳过它，直接进<a href="#ch02B">分支与循环</a>。要在本机实验，解压完整项目，在根目录打开已能调用 Zig 的 Windows x64 PowerShell。只下载本章两个文件时，把它们放到当前目录的 examples 子目录。</p>
+<div class="codebar"><a href="examples/channels.cpp" download>↓ channels.cpp</a><button data-copy="channelsCpp">复制测试</button></div>
+<pre class="source" tabindex="0"><code id="channelsCpp">@@EXAMPLE:channels.cpp@@</code></pre>
+<pre><code id="channelsCmd">zig c++ -std=c++20 -O2 examples/channels.cpp examples/channels.s -o channels.exe
+.\channels.exe
+$LASTEXITCODE</code></pre>
+<p>本书在 Windows x64 上用 Zig 0.12.0-dev.1286 编译运行了这三章的程序。混合编译时，该版本会提示汇编文件没有用到一些 C++ 头文件路径和宏选项（<code>argument unused during compilation</code>）。先单独执行编译命令，确认退出码为 0 再运行程序，避免意外运行上一次生成的旧文件。</p>
+<p>退出码 0 表示通过，1 表示像素或填充区不符，2 表示音频采样出错。在源码副本里把 movsx 改成 movzx 再构建，观察哪组样本最先出错。想检查处理器实际执行的内容，可在调试器给 swap_rb 设置函数断点，打开反汇编、寄存器与内存窗口，内存地址填 RCX，每次只跨过一条机器指令。</p>
+<details><summary>练习 1　两个像素都换色后，为什么绿色依旧不变？</summary><p>每次访问的余数只有 0 和 2。绿色偏移为 1，透明度为 3，两者都没有出现在写地址里。再调用一次交换会恢复原值，可以把这个性质加进测试。</p></details>
+<details><summary>练习 2　处理的是 RGB 三字节图像，能直接把比例写成 3 吗？</summary><p>比例字段不能编码 3。可以用 LEA 先形成 i+2i，再按这个字节偏移访问，或者每处理一个像素就让指针前进 3。LEA 只算地址表达式，回看<a href="#native-asm">第一章的原生加法</a>。</p></details>
+<details><summary>练习 3　右声道第 3 帧（从 0 编号）在哪里？</summary><p>采样编号是 7，起始偏移 14 字节。若行首为 0x1000，就读取 0x100E 与 0x100F 两格。在调用前至少要有 8 个采样。</p></details>
+<p>查阅 <a href="https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html">Intel 软件开发者手册</a>卷 2 的 MOV、MOVSX、MOVZX 和 LEA，对比目的操作数宽度。结合 <a href="https://learn.microsoft.com/en-us/cpp/build/x64-calling-convention">Microsoft x64 调用约定</a>核对入口参数。</p>
+</section>
+<a class="code-end" href="#code02A"><b>本章附录 · 代码逐行解读</b><span>像素与采样 →</span></a>
+<footer><a href="#ch02">← 浮点数</a><a href="#ch02A">↑ 返回章首</a><button data-open="02B">02B　扫描日志边界 →</button></footer>

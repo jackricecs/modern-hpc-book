@@ -44,6 +44,21 @@ for(let offset=-2;offset<=6;offset+=0.5)for(const neg of [true,false]){
  }
 }
 const html=read('index.html');
+const {pixelFrames,scanFrames,stackFrames}=vm.runInNewContext(
+  read('assets/assembly.js')+'\n({pixelFrames,scanFrames,stackFrames})');
+for(const i of [0,1]){
+ const frames=pixelFrames(i),expected=frames[0].bytes.slice(),j=i*4;
+ [expected[j],expected[j+2]]=[expected[j+2],expected[j]];
+ assert.deepEqual(frames.at(-1).bytes,expected);
+}
+for(const str of ['','\n','ok','A\nBC\nX','A\0B\r\nC\n','猫\n','\n\n','hi\n']){
+ const bytes=Array.from(Buffer.from(str)),scan=scanFrames(bytes),stack=stackFrames(bytes);
+ assert.equal(scan.at(-1).regs.RAX,bytes.includes(10)?bytes.indexOf(10):bytes.length);
+ assert(scan.filter(f=>f.line===9).every(f=>f.at<bytes.length));
+ assert.equal(stack.at(-1).regs.RAX,bytes.lastIndexOf(10)+1);
+ assert.equal(stack.at(-1).regs.RSP,'0x1000');
+ for(const f of stack.filter(f=>f.line===21))assert.equal(f.regs.RSP,'0x0FB8');
+}
 const ids=[...html.matchAll(/\sid="([^"]+)"/g)].map(m=>m[1]);
 assert.equal(ids.length,new Set(ids).size,'duplicate id');
 assert(!html.includes('@@'));
@@ -51,5 +66,5 @@ for(const [,link] of html.matchAll(/(?:src|href)="([^"]+)"/g)){
  if(link.startsWith('#'))assert(html.includes('id="'+link.slice(1)+'"'),link);
  else if(!link.startsWith('https:'))assert(fs.existsSync(link),link);
 }
-console.log('PASS integer arithmetic, binary32 fields, neighbors, rounding modes, links and anchors');
+console.log('PASS integer arithmetic, binary32 fields, neighbors, rounding modes, assembly traces, links and anchors');
 if(process.argv.includes('--browser'))fs.writeFileSync('test-reader.html',html.replace('</body>','<script src="tests/reader.js"></script></body>'));
