@@ -1,0 +1,2 @@
+ready=63
+total=1 patterns=65536 PASS

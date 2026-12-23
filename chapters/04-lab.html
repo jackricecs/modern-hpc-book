@@ -1,0 +1,136 @@
+<section id="rgb-lab">
+<h2>屏幕偏色，应该交换字节还是位域</h2>
+<p><a href="#pixel-lab">02A 章</a>里每个颜色通道占一整字节。现在换成嵌入式显示屏，驱动已经按约定的字节序读出了一个 16 位像素。发送端的 RGB565 从高到低放 5 位红、6 位绿、5 位蓝。接收端却按 BGR565 解释。显示红色告警时，屏幕亮起蓝色。</p>
+<div class="lab bits-lab">
+<div class="over">实验 04　修正一块 RGB565 色样</div>
+<div class="num-controls"><button id="rgbRed">纯红</button><button id="rgbGreen">纯绿</button><button id="rgbReset">复位</button></div>
+<label class="num-slider">R <output id="rLevel"></output><input type="range" min="0" max="31" value="27" id="rField" aria-label="红色分量"></label>
+<label class="num-slider">G <output id="gLevel"></output><input type="range" min="0" max="63" value="38" id="gField" aria-label="绿色分量"></label>
+<label class="num-slider">B <output id="bLevel"></output><input type="range" min="0" max="31" value="5" id="bField" aria-label="蓝色分量"></label>
+<div id="rgbFields"></div>
+<div id="rgbPreview" aria-live="polite"></div>
+<div id="rgbWhy" class="num-message"></div>
+</div>
+<h3>从权重推回读写表达式</h3>
+<p>记收到的数为 $p=2^{11}R+2^5G+B$。先模 32，前两项消失，得到 $B$。先右移五位，蓝色消失，再模 64，红色也消失，得到 $G$。最后 $32G+B\le32\cdot63+31=2047$，除以 2048 向下取整恰好得到 $R$。</p>
+$$B=p\bmod32,\quad G=\lfloor p/32\rfloor\bmod64,\quad R=\lfloor p/2048\rfloor.$$
+<p>接收端希望高位是蓝色，低位是红色，所以重排后的字为</p>
+$$\begin{aligned}
+T(p)&=2^{11}B+2^5G+R\\
+&=((p\mathbin{\&}\mathtt{0x001F})\ll11)\\
+&\quad+(p\mathbin{\&}\mathtt{0x07E0})+(p\gg11).
+\end{aligned}$$
+<p>三项占用的位互不相交，加法不会产生进位，因而能换成按位或。重排两次得到 $T(T(p))=p$，这是可对所有 65,536 种输入检查的性质。还需要纯色样例，因为原样返回也能通过“双重变换”检查。</p>
+<p>拿纯红 <code>F800</code> 验算。正确交换位域得到 <code>001F</code>，交换字节却得到 <code>00F8</code>，其中绿分量变成 7。原因是绿色跨过了字节边界。若文件字节序也有问题，应先根据文件规范组装数值，再做位域变换。色样按各分量满量程线性映射到 0 至 255，仅模拟通道顺序。</p>
+</section>
+
+<section id="divide-lab">
+<h2>日志按十条分桶，除法去了哪里</h2>
+<p>给从零开始的连续记录编号，每十个编号落在同一桶，桶号是 $\lfloor x/10\rfloor$。在<a href="#bucket-asm">本机编译结果</a>里看不到除法指令，却出现了 3435973837。它是怎样算出来的？先缩小到 16 位编号，这样可以试遍每个输入。</p>
+<div class="lab bits-lab">
+<div class="over">实验 05　找出乘法近似第一次分错桶的位置</div>
+<label class="num-slider">右移位数 <output id="divPower"></output><input type="range" min="16" max="19" value="16" id="divShift" aria-label="缩放指数"></label>
+<label class="num-slider">编号 <output id="divId"></output><input type="range" min="0" max="65535" value="16389" id="divValue" aria-label="记录编号"></label>
+<div class="num-controls"><button id="divFirst">首个反例</button><button id="divLast">最大编号</button><button id="divReset">复位</button></div>
+<div id="divResults" class="num-results" aria-live="polite"></div>
+<div class="div-scale"><i></i><b id="divMark"></b></div>
+<div class="div-caption"><span>本桶起点</span><span>下一桶</span></div>
+<div id="divWhy" class="num-message"></div>
+</div>
+<h3>第一步　把除数换成放大的倒数</h3>
+<p>设 $S=2^s$。想用整数乘法求商，可以先把 $1/10$ 放大 $S$ 倍，向上取整得到 $M=\lceil S/10\rceil$，再把乘积右移 $s$ 位。取整带来的多余量记为 $e=10M-S$，有 $0\le e&lt;10$。把 $M=(S+e)/10$ 代回去，展开为</p>
+$$\frac{xM}{S}=\frac{x}{10}+\frac{xe}{10S}.$$
+<p>向上取整保证不会低估商。右边多出来的量随编号增长。要回答是否会高估，必须知道当前值离下一个整桶有多远。</p>
+<h3>第二步　找出跨桶的精确条件</h3>
+<p>令 $x=10q+r$，其中 $0\le r\le9$。将整数部分 $q$ 移出向下取整符号，得到</p>
+$$\begin{aligned}
+\widehat q&=\left\lfloor q+\frac{r}{10}+\frac{xe}{10S}\right\rfloor\\
+&=q+\left\lfloor\frac{rS+xe}{10S}\right\rfloor.
+\end{aligned}$$
+<p>分子非负，故算对的充要条件为 $xe&lt;(10-r)S$。等号也会进到下一桶。取 $s=16$，有 $M=6554$，$e=4$。最危险的余数 9 只剩 $1/10$ 个桶的空间，要求 $4x&lt;65536$。小于 16,384 的编号一定安全。16,384 到 16,388 的余数为 4 到 8，余量至少是 $2S$，仍然安全。16,389 的余数为 9，且 $4x=65556$，这就是首个反例。</p>
+<h3>第三步　证明全部 32 位编号都正确</h3>
+<p>无需逐个试完四十多亿个编号。对全部余数采用最严格的条件 $xe&lt;S$ 即可。选 $s=35$，则 $S=34359738368$，$M=3435973837=\mathtt{0xCCCCCCCD}$，$e=2$。于是</p>
+$$xe\le2(2^{32}-1)&lt;2^{33}&lt;2^{35}=S.$$
+<p>怎样在纸上找到 35？可以从 $s=32$ 开始，把 $S$ 每次翻倍。$2^{32}$ 的个位为 6，接下来依次为 2、4、8。补到下一个 10 的倍数，得到的 $e$ 依次为 4、8、6、2。设 $s=32+k$，只要 $e\le2^k$，就有 $xe&lt;2^{32}2^k=S$。逐项与 1、2、4、8 比较，到第四项第一次满足这个充分条件。</p>
+<p>这个界保证 $rS+xe&lt;10S$，所以 $\widehat q=q$。此外 $x,M&lt;2^{32}$，乘积严格小于 $2^{64}$。必须在相乘<strong>之前</strong>把至少一个操作数扩宽到 64 位，才能保留右移所需的高位。实验的 16 位版本用 $s=19$ 时同样有 $e=2$。</p>
+<aside class="note"><b>自己写代码时</b>这里的推导针对非负的 32 位无符号数及固定除数 10。负数除法向零截断，改变除数或输入范围也要重新证明。示例直接写 <code>id / 10u</code>，让编译器选择目标机器上的指令。</aside>
+</section>
+
+<section id="varint-lab">
+<h2>四个日志编号怎样从 16 字节缩到 7 字节</h2>
+<p>一次查询命中了四条记录，关联后的编号为 1,000,000、1,000,001、1,000,151、1,000,151。编号有重复，顺序已排好。若每个编号占 4 字节，一共需要 16 字节。能不能利用“相邻编号通常靠得很近”这个事实？</p>
+<div class="lab bits-lab">
+<div class="over">实验 06　把有序编号编码，再从字节恢复</div>
+<label class="id-input">编号（最多 16 个，用空格或逗号分隔）<textarea rows="2" id="idsInput" spellcheck="false">1000000 1000001 1000151 1000151</textarea></label>
+<div class="num-controls"><button id="idsWide">大间隔</button><button id="idsEdge">127 与 128</button><button id="idsReset">复位</button></div>
+<div class="num-controls"><label>编码<select id="idsMode"><option value="delta">先求差分</option><option value="plain">直接编码</option></select></label><label>传输<select id="idsFault"><option value="ok">完好</option><option value="cut">丢最后一字节</option><option value="long">首项冗长</option><option value="high">第五字节越界</option></select></label></div>
+<div class="num-results" id="idsTotals"></div>
+<div id="idsBytes"></div><div class="num-message" id="idsWhy" aria-live="polite"></div>
+</div>
+<h3>把编号换成相邻差</h3>
+<p>令 $x_{-1}=0$，存 $d_i=x_i-x_{i-1}$。按序求前缀和，除首尾外的每一项都抵消。</p>
+$$\sum_{j=0}^{i}d_j=(x_0-0)+(x_1-x_0)+\cdots+(x_i-x_{i-1})=x_i.$$
+<p>样本变成 $[1000000,1,150,0]$。相等的编号产生 0，仍占一个位置。若仍然为每个差值分配 32 位，空间完全没有变化。接下来需要让小数值用更少的字节。</p>
+<h3>为什么每字节只能放七个数据位</h3>
+<p>选用一种按字节自定界的无符号变长编码。最高位为 1 说明后面还有一组，最高位为 0 说明当前整数结束，余下七位是数位。每次用 128 作除数，商交给下一轮，余数先发出去。将 $u_0=x$、$a_j=u_j\bmod128$、$u_{j+1}=\lfloor u_j/128\rfloor$ 代入，得到</p>
+$$\begin{aligned}
+x&=a_0+128u_1\\
+ &=a_0+128a_1+128^2u_2\\
+ &=\sum_{j=0}^{m-1}a_j2^{7j}+2^{7m}u_m.
+\end{aligned}$$
+<p>当 $u_m=0$ 时结束，零也要发一字节。最短长度为 $L(x)=\max(1,\lceil\ell(x)/7\rceil)$。以 150 为例，$150=1\cdot128+22$，低组 22 加上继续位得到 <code>96</code>，高组为 <code>01</code>，这里字节用十六进制书写。解码时先去掉继续位，重建 $22+(1\ll7)=150$。可以对照 <a href="https://protobuf.dev/programming-guides/encoding/#varints">Protocol Buffers 的基数 128 编码</a>。本例只存整数载荷，未加入该协议的字段标记。</p>
+<div class="scroll"><table><thead><tr><th>编号</th><th>差值</th><th>由低到高的七位数位</th><th>发出的字节</th></tr></thead><tbody>
+<tr><td>1,000,000</td><td>1,000,000</td><td>64，4，61</td><td>C0 84 3D</td></tr>
+<tr><td>1,000,001</td><td>1</td><td>1</td><td>01</td></tr>
+<tr><td>1,000,151</td><td>150</td><td>22，1</td><td>96 01</td></tr>
+<tr><td>1,000,151</td><td>0</td><td>0</td><td>00</td></tr></tbody></table></div>
+<p>直接用变长整数，每个原编号都需要 3 字节，共 12 字节。差分后只需 $3+1+2+1=7$ 字节，比原来的 16 字节少 $9/16=56.25\%$。点“大间隔”，观察差值都至少为 $2^{28}$ 时，为什么压缩后的数据会更大。</p>
+<h3>最后一个字节丢了，还能发现吗</h3>
+<p>把传输改成“丢最后一字节”。样本丢的是完整的 <code>00</code>，前面六字节构成三个完整整数，解码器单看字节流无法发现少了一条。实验和程序都从外部知道记录数。再试“127 与 128”，最后一个差值的继续位已经置一，却等不到下一组，这次只看当前整数就能发现截断。</p>
+<p>四组已消耗 $4\cdot7=28$ 位，所以第五字节只剩 4 个有效位，必须在 0 至 15 之间。示例还要求最短编码，拒绝把零写成 <code>80 00</code>。这是本章格式的约定。恢复差分时，先检查 $d_i\le 2^{32}-1-x_{i-1}$，再相加。以上检查仍无法发现所有内容变化，例如单个合法的 01 变成 02。</p>
+</section>
+
+<section id="logids-program">
+<h2>实现可回退的解码器，核对分桶汇编</h2>
+<p>网络读取可能停在任意字节。若只读到 <code>96</code>，下一批才到 <code>01</code>，希望失败后还能从原位置重试。下面用 <code>std::span</code> 表示尚未消费的连续字节，暂时把新值算在局部变量里。只有读到合法终止字节，才推进这个视图并写入输出。失败时两个结果都保持原样。</p>
+<div class="codebar"><a href="examples/logids.cpp" download>↓ logids.cpp</a><button data-copy="logidsCpp">复制完整代码</button></div>
+<pre class="source" tabindex="0"><code id="logidsCpp">@@EXAMPLE:logids.cpp@@</code></pre>
+<p>Windows PowerShell 下用同一套 Zig 工具链运行，再生成装有分桶函数的汇编文件。</p>
+<pre><code id="idsCmd">zig c++ -std=c++20 -O2 -Wall -Wextra examples/logids.cpp -o logids.exe
+.\logids.exe
+zig c++ -std=c++20 -O2 -S -masm=intel examples/logids.cpp -o logids.s</code></pre>
+<p>使用支持 C++20 的 GCC 时，可在 Linux 的项目根目录依次构建这两个程序。下方实测输出来自 Windows 版本。</p>
+<pre><code id="bitsGcc">g++ -std=c++20 -O2 -Wall -Wextra examples/bitmap.cpp -o bitmap
+./bitmap
+g++ -std=c++20 -O2 -Wall -Wextra examples/logids.cpp -o logids
+./logids</code></pre>
+<p><a href="results/logids.txt">实测输出</a>中相同的最后两个编号都得到了保留。前三个异常样本和六个边界数值全部通过检查才会出现最后一行。</p>
+<pre class="terminal"><code id="idsOut">@@RESULT:logids.txt@@</code></pre>
+<h3>为什么乘法指令带有符号也能工作</h3>
+<p>从 <code>logids.s</code> 里取出 <a href="results/bucket.s">bucket 函数</a>。在第一条指令前假设 ECX 为 1,000,151，依次判断哪些寄存器的高半被清零，哪些位在移位后留下。</p>
+<pre><code id="bucketAsm">@@RESULT:bucket.s@@</code></pre>
+<p>写 ECX、EAX 都会清掉对应 64 位寄存器的高 32 位。两数因此都在 $[0,2^{32})$ 内。<a href="https://www.felixcloutier.com/x86/imul">双操作数 IMUL</a> 写回乘积的低 64 位。把一个操作数改写为与它相差 $2^{64}$ 的带符号代表元，只会让乘积相差 $2^{64}$ 的整数倍，低 64 位不变。此处无符号全积本来就能装进 64 位，即使最高位为 1，也可用逻辑右移取出商。程序没有使用乘法的溢出标志。</p>
+<p>手算 $1000151=100015\cdot10+1$，所以移位后的 RAX 应为 100015。这解释了输出第三条记录的桶号。这里展示独立函数的编译结果。主程序中若发生内联或常量折叠，实际经过的指令可能不同。</p>
+<aside class="note"><b>流式接入时还要区分失败原因</b>演示程序在单个整数层面保留失败现场，统一返回 false。实际读取器应区分“等待更多字节”和“数据格式错误”。差分溢出是在调用者中检查的，若还要求整条记录回退，可先在视图的副本上完成解码和范围检查，最后提交副本。</aside>
+</section>
+
+<section id="bit-practice">
+<h2>习题、解答与工程取舍</h2>
+<details><summary>01 · 排错　集群从 70 台缩到 64 台，为什么最后 32 台消失了？</summary><p>直接用 $N\bmod32$ 决定最后一个字的有效位数会得到零。对每个实际存在的字，使用 $\min(32,N-32j)$。当 $N=64,j=1$ 时得到 32，应取全 1。$N=0$ 时不进入循环，不能去读“最后一个字”。</p></details>
+<details><summary>02 · 证明　怎样判断一个正数恰有一个置位？</summary><p>减一再与原数相交恰好删去一个 1。若删后为零且原来非零，就恰有一个 1。遗漏非零条件时，无符号零减一回绕到全 1，再与零仍为零，误判成立。</p></details>
+<details><summary>03 · 推导　第 40 项插入时做几次合并？前 40 项共几次？</summary><p>$40=5\cdot2^3$，末尾零数为 3。39 的低三位全为 1。$40=32+8$ 有两个置位，故总计 38 次。也可按层验算 $20+10+5+2+1=38$。尚余两块，最终还要加一次。</p></details>
+<details><summary>04 · 验算　SWAR 的第一行可以直接减去未掩码的右移结果吗？</summary><p>取 <code>00000100</code>。右移得到 <code>00000010</code>，直接减会把高一组的 1 借到低组，结果为 2，实际只有一个置位。与 <code>0x55</code> 相交后减数为零，原来的 1 保留在正确字段中。</p></details>
+<details><summary>05 · 设计　只交换 RGB565 的两个字节，能否通过双重变换测试？</summary><p>会通过，交换两次自然复原。加一组独立的预期值，要求纯红 F800 变成 001F、纯绿 07E0 保持不变。再按通道比较输入与输出，防止恰好通过少量色样的错误实现。</p></details>
+<details><summary>06 · 证明　16 位除以 10，右移 18 位是否足够？</summary><p>$S=262144$，$M=26215$，$e=6$。余数为 9 时要求 $6x&lt;262144$，首个违反条件的尾数 9 编号是 43,699。余数小于 9 时 $6x\le393210&lt;2S$。到<a href="#divide-lab">实验 05</a>选择 18，核对首个反例。</p></details>
+<details><summary>07 · 排错　哪两类检查无法互相替代？</summary><p>序列 <code>FF FF FF FF 0F 01</code> 含两个独立合法值，分别为 $2^{32}-1$ 和 1。把它们当作差值时，第二次恢复编号会越界。反过来，<code>80 00</code> 的数值虽能容纳，仍违反本章的最短编码约定。需要分别检查编码和还原过程。</p></details>
+<details><summary>08 · 研究　怎样在压缩列表里快速读取第 50,000 项？</summary><p>每 128 项建立一个检查点，保存块首编号及其后第一条差分的字节偏移。将从一开始的项号减一，得到 $49999=390\cdot128+79$，从块号 390 的绝对值再解 79 个差值。若每个检查点占 8 字节，满块平均增加 $8/128=0.0625$ 字节每项。改变块长，分别记录空间与随机查询的解码次数。</p></details>
+<h3>延伸阅读</h3>
+<ul class="refs">
+<li><a href="https://eel.is/c++draft/bit.count">C++ 位计数</a>　比较从高位和低位数零的定义，分别给出零、1 和最高位置位时的期望值。</li>
+<li><a href="https://go.dev/src/math/bits/bits.go">Go 标准库 math/bits</a>　把 OnesCount64 中的重复掩码画成二进制，逐层标出不会进位的理由。</li>
+<li><a href="https://protobuf.dev/programming-guides/encoding/">Protocol Buffers 编码指南</a>　将文档中的 08 96 01 分成字段标记与数值，解释为什么实验里的 150 只占后两个字节。</li>
+</ul>
+<aside class="note"><b>走向第五章</b>RGB565 给绿色多分了一位，于是它的可选刻度从 32 增加到 64。若给浮点数固定 8 位，拿一位从尾数移给指数，会改变哪些数的可表示范围和间距？</aside>
+</section>
+<a class="code-end" href="#code04"><b>本章附录 · 代码逐行解读</b><span>位图、变长编码与汇编 →</span></a>
+<footer><a href="#ch03">← 03　数值误差与稳定性</a><a href="#ch04">↑ 返回章首</a><button data-open="05">第 05 章提纲　低精度数值格式 →</button></footer>

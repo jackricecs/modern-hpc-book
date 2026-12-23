@@ -12,12 +12,13 @@
 | [02B 汇编分支](index.html#ch02B) | 输入一段日志，观察 CMP、条件跳转与 UTF-8 字节偏移 |
 | [02C 汇编调用](index.html#ch02C) | 追踪调用栈，在本地导出截止到最后一个 LF 的日志副本 |
 | [03 数值误差与稳定性](index.html#ch03) | 重排归约树、比较路程差、单步追踪 Kahan、分析方差、[一亿项求和](index.html#many-lab) |
+| [04 位运算与高性能整数算法](index.html#ch04) | 位图调度、归约进位、SWAR 计数、RGB565、常数除法、[日志压缩](index.html#varint-lab) |
 
 只想阅读，下载 `modern-hpc-book.html` 后双击打开。需要编译实验，下载完整 ZIP 并解压，双击其中的 [index.html](index.html)。两种方式都无需服务、网络或 Node。用 Ctrl+K 搜索正文与代码。字号、主题与分章阅读位置使用浏览器本地存储，禁用存储或更改路径可能无法续读。
 
-已开放的六章均有代码附录。点击代码块旁的「逐行解读」，或从章首进入。可按函数跳转、点击行号定位、切换「只看代码」，也可用「回到原文」对照完整程序。Ctrl+K 同时搜索解读。
+已开放的七章均有代码附录。点击代码块旁的「逐行解读」，或从章首进入。可按函数跳转、点击行号定位、切换「只看代码」，也可用「回到原文」对照完整程序。Ctrl+K 同时搜索解读。
 
-第四章起和数学附录目前提供提纲。参阅 [全书大纲](docs/OUTLINE.md) 和 [编写指南](docs/GUIDE.md)。
+第五章起和数学附录目前提供提纲。参阅 [全书大纲](docs/OUTLINE.md) 和 [编写指南](docs/GUIDE.md)。
 
 ## 第一篇的汇编实战
 
@@ -70,6 +71,15 @@ Linux 可将 zig c++ 换成 g++，运行 ./float32.exe。MSVC 使用 /std:c++20 
 2026-12-23，Windows x86-64，Zig 0.12.0-dev.1286+cc394431a，Clang 17.0.3，x86_64-unknown-windows-gnu，-std=c++20 -Wall -Wextra -O2。[程序标准输出](results/adder.txt) 与 [汇编片段](results/native.s) 均为本机产生。导出指令用 zig c++ -std=c++20 -O2 -S -masm=intel examples/adder.cpp -o adder.s，截取 add_native 函数。编译器和目标不同，指令可能不同。未进行计时。
 
 用同一工具链单独运行 [checked.cpp](examples/checked.cpp) 可对照 CF 与 OF。用 zig c++ -std=c++20 -O2 examples/checked.cpp -o checked.exe 编译后启动 checked.exe。该例要求 Clang 或 GCC 的检查算术扩展。对应实测文件为 results/checked.txt 和 results/checked.s。后者仅摘出函数标签和指令。
+
+## 第四章的工程实验
+
+[bitmap.cpp](examples/bitmap.cpp) 筛选 70 个节点，对照标准库检查 SWAR。[logids.cpp](examples/logids.cpp) 压缩并还原日志编号，检查异常输入。参阅[逐行解读](index.html#code04)、[调度输出](results/bitmap.txt)、[日志输出](results/logids.txt)与[分桶汇编](results/bucket.s)。硬件与工具链同第三章。仅验证正确性。
+
+    zig c++ -std=c++20 -O2 -Wall -Wextra examples/bitmap.cpp -o bitmap.exe
+    .\bitmap.exe
+    zig c++ -std=c++20 -O2 -Wall -Wextra examples/logids.cpp -o logids.exe
+    .\logids.exe
 
 ## 编辑与验证
 

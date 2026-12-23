@@ -1,0 +1,151 @@
+<header class="hero">
+<div class="eyebrow"><b>CHAPTER 04</b><i></i>第一篇 · 数字的数学本质与计算机表示</div>
+<h1>位运算与高性能整数算法</h1>
+<p>集群有 70 台机器，编号从 0 到 69。监控说只剩一台空闲，调度器却能列出 27 台，其中一台的编号竟然是 70。多出来的 26 台藏在哪里？</p>
+<div class="meta"><span>12 节</span><span>6 个交互实验</span><span>C++20 与 x86-64</span><a href="#code04">附录 · 代码逐行解读 →</a></div>
+</header>
+<section id="bitmap-lab">
+<h2>调度器选中了不存在的机器</h2>
+<p>把一排机器的忙闲状态记在一串位里，一位对应一个编号，这就是<strong>位图</strong>（bitmap）。调度器每次读两个 32 位无符号整数。一个字记录忙碌状态，另一个记录维护状态。两边都为 0 才能接单。先看最后一个字的最低 8 位，高编号在左。</p>
+<div class="lab opening bits-lab">
+<div class="over">实验 01　排查多出来的节点</div>
+<div class="num-controls"><label>筛选条件<select id="bmMode"><option value="raw">只排除忙碌和维护</option><option value="mask">再限制有效编号</option></select></label><button id="bmReset">复位</button></div>
+<div id="bmRows" class="word-grid"></div>
+<small>点击忙碌或维护行的数字切换状态。橙色 × 表示误选的空位。</small>
+<div class="num-results" id="bmTotals" aria-live="polite"></div>
+<div class="num-message" id="bmWhy"></div>
+</div>
+<p>测试数据里，0 到 62 全忙，63 空闲。最后一个字中，64、65、66、68、69 在忙，67 在维护。其余位初始化为 0。取反后，编号 70 到 95 对应的位全变成了 1。试着先把筛选条件切到第二项，再让 67 结束维护。集群可接单的机器应当从一台变成两台。</p>
+<h3>先算字的位置，再算字内的位置</h3>
+<p>沿用<a href="#ch01">第一章</a>的无符号整数模型，最低位编号为 0。将全局编号 $i$ 除以字宽 $W=32$，欧几里得除法给出唯一分解</p>
+$$i=32j+k,\qquad j=\lfloor i/32\rfloor,\quad 0\le k&lt;32.$$
+<p>写出 $i$ 的二进制展开。第 5 位及以上的权重都含因子 $2^5$，只有低五位会影响余数。因此字下标为 <code>i &gt;&gt; 5</code>，位下标为 <code>i &amp; 31u</code>。例如 $67=2\cdot32+3$，对应从零数的第 2 个字、权重 $2^3=8$。</p>
+<p>有 $N$ 台机器时需要 $L=\lceil N/W\rceil$ 个字。先写 $N=qW+r$，若 $r=0$ 则 $L=q$，否则再加 1。程序用商加上“余数非零”这个布尔量，避免在 $N$ 接近类型上限时先做 $N+W-1$ 而回绕。这里 $L=3$，实际分配了 96 位。</p>
+</section>
+
+<section id="mask-algebra">
+<h2>把集合条件翻译成掩码</h2>
+<p>先对一台机器写判断。用 $b,d$ 表示忙碌和维护，取值只有 0 和 1。符号 $\land$ 表示两项同时成立，$\lor$ 表示至少一项成立，$\neg$ 把真假互换。令 $v$ 表示编号是否存在，最终决定为 $f=v\land\neg(b\lor d)$。在有效位置取 $v=1$，列出所有可能。</p>
+<div class="scroll"><table><thead><tr><th>忙 b</th><th>维护 d</th><th>或 b | d</th><th>异或 b ^ d</th><th>可接单 f</th></tr></thead><tbody>
+<tr><td>0</td><td>0</td><td>0</td><td>0</td><td>1</td></tr>
+<tr><td>0</td><td>1</td><td>1</td><td>1</td><td>0</td></tr>
+<tr><td>1</td><td>0</td><td>1</td><td>1</td><td>0</td></tr>
+<tr><td>1</td><td>1</td><td>1</td><td>0</td><td>0</td></tr></tbody></table></div>
+<p>最后一行很容易出错。维护通知可能先于旧任务结束到达，两个标志会同时为 1。用异或合并会把它们抵消。另一方面，若要追踪两次采样之间哪些机器<strong>变了状态</strong>，恰好需要异或，<code>old ^ now</code> 中的 1 精确标出发生变化的位置。</p>
+<h3>为什么可以一次判断 32 台</h3>
+<p>把集合 $S$ 写成指示函数的加权和 $X_S=\sum_{k=0}^{W-1} [k\in S]2^k$。这里的方括号在条件成立时取 1，否则取 0。记 $\pi_k(X)$ 为取第 $k$ 位。按位与在每一位都执行同一张真值表，故</p>
+$$\pi_k(X_A\mathbin{\&}X_B)=[k\in A][k\in B]=[k\in A\cap B].$$
+<p>同理，按位或对应并集，取反对应在整个字宽内求补。由于各位之间没有进位，把单台判断平行地应用到一个字，得到 <code>~(busy | down) &amp; mask</code>。逻辑运算符 <code>||</code> 只给整个表达式一个真假值，无法保留每台机器各自的结果。</p>
+<h3>补集要相对于哪个全集</h3>
+<p>若某字低 $t$ 位有效，需构造 $M_t=1+2+\cdots+2^{t-1}$。将它乘 2 再减掉原式，中间项成对抵消，只剩</p>
+$$2M_t-M_t=(2+4+\cdots+2^t)-(1+2+\cdots+2^{t-1})=2^t-1.$$
+<p>取 $t=6$ 得 <code>0x3F</code>。本例末字的忙位为 <code>0x37</code>，维护位为 <code>0x08</code>。按位或得到 <code>0x0000003F</code>，取反得到 <code>0xFFFFFFC0</code>，再与有效掩码相交，正好清零。若 $t=0$，空和也给出零。</p>
+<aside class="note"><b>满字是单独的边界</b>当 $t=32$，数学上的 $2^{32}-1$ 能用 32 位无符号数表示，中间的 $2^{32}$ 却装不下。对于本机的 32 位操作数，<code>1u &lt;&lt; 32</code> 触犯了 <a href="https://eel.is/c++draft/expr.shift">C++ 移位规则</a>。检查的是整数提升后左操作数的宽度。<a href="#word-mask">程序第 8 行</a>在满字时直接返回全 1。</aside>
+</section>
+
+<section id="low-bit">
+<h2>怎样只访问真正空闲的节点</h2>
+<p>假设一个字是 $x=(10110000)_2$，要按编号升序发送三个任务。逐位询问会先经过四个零。能否找到 4 后立刻跳到 5，再跳到 7？</p>
+<h3>从减一时的借位推导两个公式</h3>
+<p>设 $x\ne0$，从右边数第一个 1 的下标为 $k$，它右边全是 0，左侧看成一个整数 $H$。减一向这个 1 借位，得到</p>
+$$\begin{aligned}
+x&=H\cdot2^{k+1}+2^k,\\
+x-1&=H\cdot2^{k+1}+(2^k-1).
+\end{aligned}$$
+<p>例如 $x=176$ 时，$k=4$，$H=5$。写成分组形式便于观察借位，$x=(101\,1\,0000)_2$，减一就得到 $(101\,0\,1111)_2$。两者逐位与，得到 $(101\,0\,0000)_2=160$。</p>
+<p>高位 $H$ 不变，第 $k$ 位从 1 变成 0，低 $k$ 位从全 0 变成全 1。把两个数按位与，低 $k+1$ 位全清，高位仍是 $H$，即 <code>x &amp; (x - 1)</code> 恰好删去最低的一个 1。改成先对 $x-1$ 取反，高位全与原数互补，只有第 $k$ 位能留下。按第一章的模运算，$\mathord{\sim}(x-1)=2^W-x$，所以无符号表达式 <code>x &amp; (0u - x)</code> 单独取出 $2^k$。</p>
+<div class="scroll"><table><thead><tr><th>当前字</th><th>末尾零数 CTZ</th><th>最低位权重</th><th>删去后的字</th></tr></thead><tbody>
+<tr><td>10110000</td><td>4</td><td>16</td><td>10100000</td></tr>
+<tr><td>10100000</td><td>5</td><td>32</td><td>10000000</td></tr>
+<tr><td>10000000</td><td>7</td><td>128</td><td>00000000</td></tr></tbody></table></div>
+<p>每轮开始时，字里恰好剩下尚未访问的节点。CTZ（count trailing zeros）找到最小下标，删掉它保持这个不变式，同时 1 的个数严格减少。故有 $K$ 个 1 就执行 $K$ 轮，顺序严格递增。空字直接跳过。<a href="https://eel.is/c++draft/bit.count">标准库的位计数定义</a>规定 <code>std::countr_zero</code> 对全零字返回其宽度。把这个结果当下标会错误地跨到下一个字。</p>
+<aside class="note"><b>快照和领取</b>两个线程可以读到同一个“空闲”位。本章程序枚举的是某一时刻的候选集。实际领取任务还要在锁内复查并更新，或把相关状态组织成可原子比较并交换的整体。仅把局部副本的位清掉不会改变共享状态。</aside>
+</section>
+
+<section id="carry-lab">
+<h2>从二进制进位读出归约的合并次数</h2>
+<p>回到<a href="#stability-program">第三章的流式配对求和</a>。已到达 $n$ 项时，第 $j$ 个槽位若被占用，就保存一块恰好 $2^j$ 项的部分和。把占用写成位 $b_j$，则 $n=\sum_j b_j2^j$。新来一项，先尝试放在槽 0。遇到同样大的块就合并，两块 $2^j$ 变成一块 $2^{j+1}$，一直到空槽为止。</p>
+<div class="lab bits-lab">
+<div class="over">实验 02　插入一项会合并几次</div>
+<label class="num-slider">已有 <output id="carryN"></output> 项<input type="range" min="0" max="255" value="23" id="carryInput" aria-label="已有项数"></label>
+<div class="num-controls"><button id="carryEdge">跳到 255</button><button id="carryPush">插入一项</button><button id="carryReset">复位</button></div>
+<div id="carryRows" class="word-grid"></div>
+<div id="carryTotals" class="num-results" aria-live="polite"></div><div id="carryWhy" class="num-message"></div>
+</div>
+<h3>一次插入的精确成本</h3>
+<p>若末尾有 $t$ 个连续的 1，则低 $t$ 位全满，第 $t$ 位为空。把更高部分写成 $H$，逐步展开</p>
+$$\begin{aligned}
+n&=H2^{t+1}+(2^t-1),\\
+n+1&=(2H+1)2^t,\\
+\operatorname{ctz}(n+1)&=t.
+\end{aligned}$$
+<p>最后一步利用了 $2H+1$ 为奇数。初始值 23 为 <code>00010111</code>，先合并 $1+1$，接着 $2+2$ 和 $4+4$，结果存进槽 3，原有槽 4 不动。取 $n=255$ 时需要第九个槽。实验特意多画一格，实际程序也要检查容量。知道合并次数不会省掉加法本身。</p>
+<h3>从第一项到第一百万项</h3>
+<p>前 $N$ 项里，每遇到一个 2 的倍数就有一次底层合并，每遇到一个 4 的倍数再多一次，依此类推。令 $b_j$ 为 $N$ 的各位，交换有限求和的顺序，得到</p>
+$$\begin{aligned}
+C(N)&=\sum_{r\ge1}\left\lfloor N/2^r\right\rfloor
+=\sum_{r\ge1}\sum_{j\ge r}b_j2^{j-r}\\
+&=\sum_{j\ge1}b_j(2^j-1)
+=N-\operatorname{popcount}(N).
+\end{aligned}$$
+<p>这里 popcount 就是 1 的个数。验算 $N=10^6=\mathtt{0xF4240}$，十六进制各位分别贡献 4、1、1、1、0 个 1。插入阶段共做 999,993 次合并，余下 7 块再用 6 次合为一个结果，合计 999,999 次。单次最坏成本随 $\log N$ 增长，插入阶段平均每次少于一次合并。</p>
+<h3>用 CLZ 给环形队列分配容量</h3>
+<p>从另一端数零就是 CLZ。对正整数 $x$，若最高的 1 在第 $p$ 位，则 $2^p\le x&lt;2^{p+1}$，它占 $p+1=W-\operatorname{clz}(x)$ 个有效位，记为 $\ell(x)$，另定义 $\ell(0)=0$。要求容纳至少 $m\ge1$ 个槽的最小二次幂，条件是 $2^k\ge m$，等价于 $2^k&gt;m-1$，所以 $k=\ell(m-1)$。</p>
+<p>请求 1,024 个槽时对 1,023 求位宽得到 10，请求 1,025 个时变为 11。容量若为 $2^k$，循环下标可取 <code>i &amp; (capacity - 1)</code>。若队列约定留一格区分空和满，就应先把需求增加一格。32 位无符号容量大于 $2^{31}$ 时无法再向上取整到可表示的二次幂，调用 <a href="https://eel.is/c++draft/bit.pow.two">std::bit_ceil</a> 前应拒绝或改用更宽类型。</p>
+</section>
+
+<section id="swar-lab">
+<h2>在一个寄存器里同时做多组计数</h2>
+<p>监控面板每秒只要一个数字。集群里有几台空闲？这时可以跳过编号枚举。<strong>SWAR</strong>（SIMD Within A Register）把普通整数暂时分成几个小字段，在一次整数运算中同时更新各字段。关键问题在于整字加减会传递进位和借位，怎样证明邻居不会被改坏？</p>
+<div class="lab bits-lab">
+<div class="over">实验 03　把八个标志归约成一个计数</div>
+<div class="num-controls"><button id="pcOnes">全 1</button><button id="pcZero">全 0</button><button id="pcReset">复位</button></div>
+<div id="pcRows" class="word-grid"></div>
+<small>点第一行翻转输入。每个方格显示字段内的二进制值，下方为十进制计数。</small>
+<div class="num-controls"><button id="pcPrev">上一步</button><output id="pcStage"></output><button id="pcNext">下一步</button></div>
+<div id="pcWhy" class="num-message" aria-live="polite"></div>
+</div>
+<h3>每两位如何变成一个计数</h3>
+<p>设一对位从高到低为 $a,b$，原值是 $2a+b$，需要的是 $a+b$。两式相减正好差 $a$。把原字右移一位，每对的低位就拿到了 $a$，再与 <code>01010101</code> 相交，去掉从相邻字段移入的位。于是</p>
+$$s_2=x-((x\gg1)\mathbin{\&}\mathtt{0x55}).$$
+<p>由于每对都满足 $2a+b\ge a$，最低一对无须向外借位。下一对也没有前一对留下的借位，依次向上成立。初始输入 <code>10110100</code> 可以拆成 <code>10 11 01 00</code>，减去 <code>01 01 00 00</code> 后得到 <code>01 10 01 00</code>，也就是 1、2、1、0。</p>
+<h3>合并相邻计数时要保留几位</h3>
+<p>把每四位看作 $4A+B$，其中 $0\le A,B\le2$。掩码 <code>00110011</code> 在每组里取出 $B$，右移两位再掩码得到 $A$。因此</p>
+$$s_4=(s_2\mathbin{\&}\mathtt{0x33})+((s_2\gg2)\mathbin{\&}\mathtt{0x33}).$$
+<p>每组至多 $2+2=4&lt;16$，不会越过四位边界。现在上下半字节分别为 3、1。最后一步将高半移到低半，原来的高半可以在相加后丢掉。</p>
+$$s_8=(s_4+(s_4\gg4))\mathbin{\&}\mathtt{0x0F}=(3+1)=4.$$
+<p>推广到 32 位时，右移四位会让相邻字节的低半进入本字节高半。那里也只是两个至多为 4 的数相加，不会向下一字节进位。用 <code>0x0F0F0F0F</code> 保留四个低半后，每字节有一个至多为 8 的计数。</p>
+<h3>为什么最后两次加法可以不掩码</h3>
+<p>将四个字节从低到高记为 $a,b,c,d$。加右移 8 位的副本，得到 $(a+b,b+c,c+d,d)$，各项不超过 16。再加右移 16 位的副本，最低字节变成 $(a+b)+(c+d)$，最多为 32。全程不会越过字节边界。表示 0 到 32 共 33 种结果要 6 位，故最后只留低 6 位。若误用 5 位，遇到全 1 就会报零。</p>
+</section>
+
+<section id="bitmap-program">
+<h2>写一个能自检的位图筛选器</h2>
+<p>下面的程序复现章首快照。先读<a href="#bitmapCpp-L33">第 33 行</a>，猜测三个字筛选后各剩几个 1，再对照输出。程序同时用三条途径核对结果，分组计数、标准库计数、逐个访问。编号 63 写在断言里，是这组固定输入的预期结果。</p>
+<div class="codebar"><a href="examples/bitmap.cpp" download>↓ bitmap.cpp</a><button data-copy="bitmapCpp">复制完整代码</button></div>
+<pre class="source" tabindex="0"><code id="bitmapCpp">@@EXAMPLE:bitmap.cpp@@</code></pre>
+<p>在项目根目录运行。Windows PowerShell 使用下面三行，最后一行单独生成汇编。</p>
+<pre><code id="bitmapCmd">zig c++ -std=c++20 -O2 -Wall -Wextra examples/bitmap.cpp -o bitmap.exe
+.\bitmap.exe
+zig c++ -std=c++20 -O2 -S -masm=intel examples/bitmap.cpp -o bitmap.s</code></pre>
+<p>下列<a href="results/bitmap.txt">实测记录</a>来自 Windows x64、Intel Core Ultra 9 285H、Zig 0.12.0-dev.1286+cc394431a。程序把 65,536 种低半字复制到高半字，核对计数应当翻倍。它覆盖了全零和全一，尚未遍历全部 $2^{32}$ 个字。</p>
+<pre class="terminal"><code id="bitmapOut">@@RESULT:bitmap.txt@@</code></pre>
+<h3>从位下标走到寄存器</h3>
+<p>打开<a href="results/next_id.s">函数摘录</a>。这里保留编译器输出的标签与指令，去掉调试记录。在 <a href="#ch02C">Windows x64 调用约定</a>下，ECX 是第一个整数参数的低 32 位，EAX 带回下标。</p>
+<pre><code id="nextAsm">@@RESULT:next_id.s@@</code></pre>
+<p>把 ECX 设成第二个筛选字 <code>0x80000000</code>。从右数有 31 个零，EAX 得到 31，加上字的基址 32 就是 63。这里编译器选择了 <a href="https://www.felixcloutier.com/x86/tzcnt">TZCNT</a>。其他目标可能使用带零值检查的不同序列。单独函数的指令也不保证会在内联后的主循环中原样出现。</p>
+</section>
+
+<section id="bitmap-cost">
+<h2>位图和编号列表，哪一个更省</h2>
+<p>考虑每天重建一次的日志索引。一千万条记录按行号排好，需要将“来自某机房”和“发生过重试”两组结果取交集。设全集大小为 $N$，单个集合命中 $K$ 条。先只比较数据区，忽略对象头、容量预留和索引目录。</p>
+$$B_\text{map}=4\lceil N/32\rceil,\qquad B_\text{list}=4K.$$
+<p>这里两个方案都以 32 位无符号数为存储单位。令两式相等，得到临界点 $K=\lceil N/32\rceil$。当 $N$ 能被 32 整除时，对应密度为 $1/32=3.125\%$。换成 64 位编号或压缩列表，临界点也会变。</p>
+<div class="scroll"><table><thead><tr><th>一千万行</th><th>命中数</th><th>编号列表</th><th>位图</th></tr></thead><tbody>
+<tr><td>少量重试</td><td>10,000</td><td>40,000 B</td><td>1,250,000 B</td></tr>
+<tr><td>单个机房</td><td>2,000,000</td><td>8,000,000 B</td><td>1,250,000 B</td></tr></tbody></table></div>
+<p>两个稠密位图按字取交集并计数，需扫描 $\lceil N/W\rceil$ 对字。若要列出 $K_{\cap}$ 个编号，再加 $K_{\cap}$ 轮清位。两个有序列表则可用双指针依次跳过较小编号，至多推进 $K_1+K_2$ 次。对上表的混合情况，还可以只遍历一万个重试编号，逐个测试机房位图里对应的位。这减少了访问次数，但跨页随机读取仍有成本。</p>
+<h3>在标准库里找相同的数学结构</h3>
+<p>打开 <a href="https://go.dev/src/math/bits/bits.go">Go 的 math/bits 源码</a>，搜索 <code>OnesCount64</code> 和 <code>OnesCount32</code>。前者在源码中逐级合并相邻字段，第一步用掩码分别取 $a,b$ 再相加。后者的源码按字节查表。给 64 位版本的最后三次移位加法分别标出上界 16、32、64，就能解释最后为什么取 7 位。再用自己的目标架构查看编译结果，确认调用点是否被专用指令替代。</p>
+<aside class="note"><b>如何选实现</b>只要个数时先用 <code>std::popcount</code> 表达意图。需要逐项派发时再枚举置位。本章给出存储量和循环次数，未做速度排名。实际测试要分别固定密度、输出要求、缓存状态与指令集。</aside>
+</section>

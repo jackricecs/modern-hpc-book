@@ -11,6 +11,9 @@
 /stability
 /telemetry
 /stability.s
+/bitmap
+/logids
+/logids.s
 /adder.s
 /zig-cache/
 .zig-cache/

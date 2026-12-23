@@ -69,6 +69,33 @@ for(const x of [1,0.1]){
  assert.equal(s.wide,s.stored);
  assert.equal(s.kahan,Math.fround(s.stored));
 }
+const bitops=vm.runInNewContext(read('assets/bitops.js')+'\n({nodeWord,swarByte,carryDepth,swap565,trialDiv,encodeId,readIds})');
+assert.equal(bitops.nodeWord(55,8,false).extra,26);
+assert.deepEqual([...bitops.nodeWord(55,0,true).ids],[67]);
+for(let x=0;x<256;x++){
+ assert.equal(bitops.swarByte(x)[3],x.toString(2).split('1').length-1);
+ assert.equal(bitops.carryDepth(x),x.toString(2).match(/1*$/)[0].length);
+}
+for(let p=0;p<65536;p++){
+ const q=bitops.swap565(p);
+ assert.equal(q%32,p>>>11);
+ assert.equal(q>>>11,p%32);
+ assert.equal(q&2016,p&2016);
+ assert.equal(bitops.swap565(q),p);
+}
+assert.deepEqual([16,17,18,19].map(s=>bitops.trialDiv(s).first),[16389,16389,43699,-1]);
+for(const n of [0,1,127,128,150,16383,16384,2**28-1,2**28,0xffffffff]){
+ const bytes=bitops.encodeId(n),r=bitops.readIds(bytes,1,true);
+ assert.equal(r.error,'');
+ assert.equal(r.rows[0].id,n);
+ assert.equal(bytes.length,Math.max(1,Math.ceil(n.toString(2).length/7)));
+ assert.equal((BigInt(n)*3435973837n)>>35n,BigInt(n)/10n);
+}
+const payload=[192,132,61,1,150,1,0];
+assert.deepEqual(Array.from(bitops.readIds(payload,4,true).rows,r=>r.id),[1000000,1000001,1000151,1000151]);
+for(const [buf,n] of [[[128],1],[[128,0],1],[[255,255,255,255,16],1],[[255,255,255,255,15,1],2],[payload.slice(0,-1),4]]){
+ assert(bitops.readIds(buf,n,true).error);
+}
 const html=read('index.html');
 const {pixelFrames,scanFrames,stackFrames}=vm.runInNewContext(
   read('assets/assembly.js')+'\n({pixelFrames,scanFrames,stackFrames})');
@@ -92,5 +119,5 @@ for(const [,link] of html.matchAll(/(?:src|href)="([^"]+)"/g)){
  if(link.startsWith('#'))assert(html.includes('id="'+link.slice(1)+'"'),link);
  else if(!link.startsWith('https:'))assert(fs.existsSync(link),link);
 }
-console.log('PASS integer arithmetic, binary32, assembly traces, stability experiments, links and anchors');
+console.log('PASS integer arithmetic, binary32, assembly traces, stability experiments, bit algorithms, links and anchors');
 if(process.argv.includes('--browser'))fs.writeFileSync('test-reader.html',html.replace('</body>','<script src="tests/reader.js"></script></body>'));

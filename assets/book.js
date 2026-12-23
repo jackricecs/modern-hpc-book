@@ -302,4 +302,5 @@ all('[data-tool]').forEach(b=>b.onclick=()=>{
 document.querySelector('[data-tool=zig]').click();
 initAssembly();
 initStability();
+initBitOps();
 route();

@@ -59,7 +59,7 @@
   check(!$('ch02').hidden&&$('ch01').hidden,'cross chapter search');
   await navigate(()=>click('read-floatSource'));
   check(!$('code02').hidden&&$('ch02').hidden&&$('codeToc').textContent.includes('round_shift'),'chapter appendix');
-  for(const id of ['source','checked','floatSource','channelsAsm','channelsCpp','lfAsm','lfCpp','prefixAsm','cutCpp','stabilityCpp','kahanAsm','telemetryCpp']){
+  for(const id of ['source','checked','floatSource','channelsAsm','channelsCpp','lfAsm','lfCpp','prefixAsm','cutCpp','stabilityCpp','kahanAsm','telemetryCpp','bitmapCpp','logidsCpp','nextAsm','bucketAsm']){
     const lines=$(id).textContent.split('\n');
     check(all('[data-block="'+id+'"] .pair').length===lines.filter(l=>l.trim()).length,id+' coverage');
     lines.forEach((line,i)=>{
@@ -135,6 +135,31 @@
   await navigate(()=>jump('step-asm'));
   await navigate(()=>$('code03').querySelector('.origin').click());
   check(!$('ch03').hidden&&location.hash==='#block-kahanAsm','return to assembly');
+  await navigate(()=>document.querySelector('#tree [data-open="04"]').click());
+  check(!$('ch04').hidden&&$('toc').textContent.includes('4.12'),'chapter 4');
+  check(getComputedStyle($('ch04')).getPropertyValue('--chapter').includes('4.'),'chapter 4 numbering');
+  check(document.documentElement.scrollWidth<=innerWidth+1,'bit chapter overflow');
+  check($('bmTotals').querySelector('b').textContent==='27','ghost nodes');
+  $('bmMode').value='mask';$('bmMode').onchange();click('bmD3');
+  check($('bmWhy').textContent.includes('63、67'),'valid bits');
+  click('bmReset');click('carryEdge');
+  check($('carryWhy').textContent.includes('槽 8'),'carry boundary');
+  click('carryReset');click('pcOnes');click('pcNext');click('pcNext');
+  check($('pcWhy').textContent.includes('= 8'),'SWAR');
+  click('pcReset');click('rgbRed');
+  check($('rgbPreview').lastChild.textContent.includes('001F'),'565');
+  click('rgbReset');$('divShift').value=19;$('divShift').oninput();
+  check($('divFirst').disabled,'16-bit exhaustive');
+  click('divReset');click('idsEdge');$('idsFault').value='cut';$('idsFault').onchange();
+  check($('idsWhy').textContent.includes('继续位'),'cut varint');
+  click('idsReset');$('idsFault').value='cut';$('idsFault').onchange();
+  check($('idsWhy').textContent.includes('缺少整条'),'missing record');
+  click('idsReset');
+  await navigate(()=>click('read-logidsCpp'));
+  check(!$('code04').hidden&&location.hash==='#ids-types','bit appendix');
+  await navigate(()=>jump('bucket-asm'));
+  await navigate(()=>$('code04').querySelector('.origin').click());
+  check(!$('ch04').hidden&&location.hash==='#block-bucketAsm','bucket return');
   await navigate(()=>jump('top'));
   document.title='TEST_PASS';
   if(previewLab){for(let i=0;i<4;i++)click('step');$('lab').scrollIntoView()}

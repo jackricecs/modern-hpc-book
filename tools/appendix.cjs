@@ -1,5 +1,6 @@
 const commands=require('./commands.cjs');
 const titles={
+  '04':['位图调度与日志压缩','从 <a href="#word-mask">最后一个字的掩码</a> 读到 <a href="#word-swar">分组计数</a>，再对照 <a href="#ids-get">变长解码</a> 和 <a href="#bucket-asm">常数除法汇编</a>。'],
   '03':['求和误差与稳定计算','从 <a href="#step-source">Kahan 的四条语句</a> 读到 <a href="#step-asm">寄存器里的补偿量</a>，或直接看 <a href="#stats-source">在线方差</a>。'],
   '02A':['像素换色与音频采样','先看 <a href="#asm-swap">交换两个通道</a>，再对照 <a href="#asm-pcm">有符号采样</a>。'],
   '02B':['在缓冲区中寻找换行','从 <a href="#asm-scan">边界检查</a> 读到 <a href="#scan-check">逐段验证</a>。'],
