@@ -19,21 +19,25 @@
 <div class="bar"><b>全书目录</b><button id="expand">展开全部</button></div>
 <small>12 篇　60 章　6 份附录</small>
 <button id="outline">浏览详细大纲 ↗</button>
-<details id="compact"><summary>本章导航</summary>@@NAV@@<button id="compactResume" hidden>继续阅读</button></details>
+<a class="jump" id="offline" hidden href="https://github.com/jackricecs/modern-hpc-book/releases/latest/download/modern-hpc-book.html">↓ 下载单文件离线版</a>
+<details id="compact"><summary>本章导航</summary><nav id="compactToc"></nav><button id="compactResume" hidden>继续阅读</button></details>
 <nav id="tree"></nav>
 <div class="footlinks"><button id="guide">编写指南</button><a href="README.md">仓库说明</a></div>
 </aside>
 <button id="shade" aria-label="收起目录"></button>
 <main>@@CHAPTER@@</main>
-<aside class="right"><b>本章导航</b><nav id="toc">@@NAV@@</nav>
+<aside class="right"><b>本章导航</b><nav id="toc"></nav>
 <div class="status"><span>阅读进度</span><b id="percent">0%</b></div><progress max="100" value="0"></progress>
 <button id="resume" hidden>继续上次阅读 →</button>
-<a class="jump" href="#lab">▷　打开加法器实验</a>
-<a class="jump" href="examples/adder.cpp" download>↓　下载 C++ 源码</a>
+<div data-links="01"><a class="jump" href="#lab">▷　打开加法器实验</a>
+<a class="jump" href="examples/adder.cpp" download>↓　下载 C++ 源码</a></div>
+<div data-links="02" hidden><a class="jump" href="#codec">▷　打开浮点编解码器</a>
+<a class="jump" href="examples/float32.cpp" download>↓　下载 C++ 源码</a></div>
 </aside>
 </div>
 <dialog id="popup"><div class="dialoghead"><b id="caption"></b><button id="close" aria-label="关闭">×</button></div><div id="pane"></div></dialog>
 <script id="catalog" type="application/json">@@PARTS@@</script>
 <script>window.guide=@@GUIDE@@</script>
 <script src="assets/book.js"></script>
+<script src="assets/float32.js"></script>
 </body></html>

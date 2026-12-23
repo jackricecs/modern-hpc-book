@@ -1,0 +1,91 @@
+name: Book
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Build and test C++20 experiments
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel 2
+          ctest --test-dir build --output-on-failure
+      - name: Rebuild reader and check generated page
+        run: |
+          node tools/build.cjs
+          git diff --exit-code -- index.html
+          node tools/test.cjs --browser
+          node tools/standalone.cjs
+      - name: Exercise offline reader in Chrome
+        run: |
+          google-chrome --headless --disable-gpu --virtual-time-budget=8000 --dump-dom "file://$PWD/test-reader.html" > build/reader.html
+          grep -q '<title>TEST_PASS</title>' build/reader.html
+      - name: Package reader, examples and results
+        run: |
+          mkdir site
+          cp -r index.html README.md assets chapters docs examples results site/
+          git archive --format=zip --prefix=modern-hpc-book/ -o modern-hpc-book.zip HEAD
+          cp modern-hpc-book.html modern-hpc-book.zip site/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: modern-hpc-book
+          path: |
+            modern-hpc-book.html
+            modern-hpc-book.zip
+          if-no-files-found: error
+      - uses: actions/upload-pages-artifact@v5
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          path: site
+
+  pages:
+    needs: verify
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish online reader
+        id: deployment
+        uses: actions/deploy-pages@v5
+
+  release:
+    needs: verify
+    if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: modern-hpc-book
+      - name: Publish downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "现代高性能计算的数学与底层实现 $GITHUB_REF_NAME" \
+            --notes "离线阅读请下载 modern-hpc-book.html，双击打开。完整书稿、C++20 实验与测试工具见 modern-hpc-book.zip。" \
+            modern-hpc-book.html modern-hpc-book.zip

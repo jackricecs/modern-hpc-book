@@ -1,0 +1,93 @@
+<section id="narrow">
+<h2>从 binary64 推导编码算法</h2>
+<p>现在把问题反过来。给定一个已经存成 binary64 的数，怎样只用整数操作得到最近偶数舍入的 binary32 位串？这正是数据从高精度预处理阶段写回单精度数组时可能发生的一步。输入在进入算法前已经拥有确定的 64 位编码。</p>
+<p>binary64 有 11 个指数位、52 个小数位，偏置为 1023。先取出符号，处理指数全为 1 的情况。对剩下的规格化数，令 $m=2^{52}+F_{64}$，则</p>
+$$|x|=m\,2^{e-52},\qquad 2^{52}\le m&lt;2^{53}.$$
+<p>解题的关键是选定<strong>目标步长</strong>。整个过程中保持一个等式，原数的绝对值等于目标步长乘以尚未舍入的刻度编号。用这个等式检查每条分支，就能避免连续做两次舍入。</p>
+<h3>第一条路径　正常保留 24 位</h3>
+<p>若 $-126\le e\le127$，目标步长为 $2^{e-23}$。除以它后指数相消，待舍入的编号为 $m/2^{29}$。调用上一节的右移舍入函数得 $q'$。通常需要去掉隐含位，再把指数放回高位。把这两步合并为一次加法。</p>
+$$(e+127)2^{23}+(q'-2^{23})=(e+126)2^{23}+q'.$$
+<p>若 $q'=2^{24}$，有效数从接近 2 变成了 2，右式会自然进位到下一组指数，小数域归零。若起始指数已是 127，进位恰好生成无穷。最大有限值 $M=2^{128}-2^{104}$ 再加半步 $2^{103}$ 就到达该阈值。此处按无限制指数先舍入，候选 $2^{128}$ 是偶端，再按目标范围处理上溢。程序里的 <code>0x1.ffffffp127</code> 正是这个中点。</p>
+<h3>第二条路径　对齐最小步长</h3>
+<p>若 $-150\le e&lt;-126$，固定用 $2^{-149}$。同一个不变式给出</p>
+$$\frac{|x|}{2^{-149}}=m\,2^{e+97}=\frac m{2^{-97-e}}.$$
+<p>右移量从 30 到 53。结果可以刚好为 $2^{23}$，它的位串就是最小正规格化正数。另一个极端 $e=-150$、$m=2^{52}$ 时，右移 53 位恰好得到半步，取偶为零。若 $e&lt;-150$，数值严格小于半步，连 binary64 的次正规数也都可以直接返回带符号的零。先分类还有一个好处，避免对 64 位操作数移位 64 位或更多。</p>
+<pre><code>取出符号 s，暂时只处理绝对值
+若为无穷或 NaN，返回对应的特殊编码
+若 e &gt; 127，返回无穷并带回 s
+若 e &lt; −150，返回零并带回 s
+补回第 52 位得到 m
+若 e &lt; −126，幅度编码 = round_shift(m, −97 − e)
+否则，幅度编码 = ((e + 126) 左移 23 位) + round_shift(m, 29)
+将 s 放回第 31 位</code></pre>
+<p>各个有限分支都把精确值除以该处步长，再通过同一次商余比较找到最近刻度。边界进位与相邻区间的首个编码一致，负数利用最近偶数规则关于原点的对称性恢复符号。固定字长下，每次转换的时间与额外空间都是 $O(1)$。处理 $n$ 个独立输入需要 $O(n)$ 次工作。这个模型没有模拟异常标志，NaN 统一写成保留符号的安静 NaN。</p>
+<aside class="note"><b>十进制入口有几次舍入？</b>试想精确值 $1+2^{-24}+2^{-54}$。它略高于两个 binary32 数的中点，直接舍入应取 $1+2^{-23}$。但先写成 binary64 时，末项小于该处半个 binary64 步长，结果落回中点。再转 binary32 就选了 1。网页十进制入口也经过 binary64。要研究十进制直接转换，应使用直接以 binary32 为目标的解析器。</aside>
+</section>
+
+<section id="float-program">
+<h2>C++20 编解码与边界验证</h2>
+<p>从 <code>split</code> 开始读。右移提取高位，掩码保留低位。<code>decode</code> 用 <code>std::ldexp(m,k)</code> 计算 $m\,2^k$，所有有限 binary32 值在 binary64 中都能精确表示。反方向的 <code>encode</code> 用 <code>std::bit_cast</code> 复制对象表示，避免把数值强转成整数。若平台的精度或典型位布局不符合预期，文件开头的断言会阻止构建。</p>
+<div class="codebar"><a href="examples/float32.cpp" download>↓ float32.cpp</a><button data-copy="floatSource">复制完整代码</button></div>
+<pre class="source" tabindex="0"><code id="floatSource">@@FLOAT_CPP@@</code></pre>
+<h3>从仓库根目录运行</h3>
+<p>以下命令用于 PowerShell。第一轮不要求显式启用硬件 FMA。<code>-ffp-contract=off</code> 禁止编译器自动把普通乘加收缩成融合操作，显式调用 <code>std::fma</code> 仍有融合语义。保留默认舍入和渐进下溢，不启用 fast-math。下载单个源文件时，把命令中的路径换为文件名即可。</p>
+<pre><code>zig c++ -std=c++20 -Wall -Wextra -O2 -ffp-contract=off examples/float32.cpp -o float32.exe
+.\float32.exe
+.\float32.exe c1540000
+.\float32.exe 80000000</code></pre>
+<p>Linux 或 WSL 可用下面的命令。使用 MSVC 时可在 x64 开发者终端运行 <code>cl /std:c++20 /EHsc /O2 /fp:strict examples\float32.cpp</code>。</p>
+<pre><code>g++ -std=c++20 -Wall -Wextra -O2 -ffp-contract=off examples/float32.cpp -o float32
+./float32
+./float32 c1540000</code></pre>
+<p>无参数执行整组测试。单个参数须为八位十六进制数，不带 <code>0x</code>。输入 <code>c1540000</code> 应读到 <code>s=1 E=130 f=540000</code> 和 −13.25，其中小数域按十六进制打印。返回码 0 表示通过，1 表示验证失败，2 表示输入格式错误。</p>
+<h3>怎样测试两个刻度之间的空白？</h3>
+<p>只做往返测试会漏掉一个严重错误。即使把 <code>round_shift</code> 改成直接截断，所有原本能精确表示的数仍然通过。为此，<code>verify</code> 把有限位串的符号单独保存。对有更大有限邻居的幅度 $a$，取 $a$ 与 $a+1$ 两个编码的解码值。正数的编码顺序和大小顺序一致，跨过指数边界也成立。两数之和最多需要 25 位有效数字，除二后中点仍能由 binary64 精确表示。</p>
+<p>用 <code>std::nextafter</code> 找出中点两侧紧贴它的 binary64 数。左侧应落到较小幅度，右侧落到较大幅度，正中间按编码最低位的奇偶决定。恢复符号后，把这三个预期分别和软件编码、原生转换比对。零还需单独核对符号。NaN 只查类别，最大有限值到无穷的边界用显式构造的阈值测试。</p>
+<p>以下是 <a href="results/float32.txt">实际标准输出</a>。2026-12-23，Intel Core Ultra 9 285H，Windows x86-64（10.0.26300），Zig 0.12.0-dev.1286+cc394431a，Clang 17.0.3，目标 x86_64-unknown-windows-gnu。使用第 8 节带 <code>-mfma</code> 的命令。除指定样例外，按源文件里的 32 位线性同余递推，从种子 <code>0x754</code> 更新后取样 100,000 次。抽样未穷举全部位串。末两行计算结果将在下一节推导。</p>
+<pre class="terminal"><code>@@FLOAT_OUT@@</code></pre>
+</section>
+
+<section id="fma">
+<h2>一次舍入与两次舍入的乘加</h2>
+<p>在点积内层，最常见的一步是把 $ab$ 加进累加器 $c$。令 $\mathrm{RN}$ 仍指 binary32 最近偶数舍入。把两种计算各写一行，标出中间值何时必须落到刻度上。</p>
+$$\begin{aligned}
+t_{\rm sep}&=\mathrm{RN}(\mathrm{RN}(ab)+c),\\
+t_{\rm fma}&=\mathrm{RN}(ab+c).
+\end{aligned}$$
+<p>融合乘加（Fused Multiply-Add，FMA）要求结果如同先以无限精度和范围算完乘加，再舍入一次。令 $d=2^{-23}$，取 $a=1+d$、$b=1-d$、$c=-1$。三个输入都能精确表示。特别地，$b$ 在 1 的左侧，离 1 有两步。精确展开为</p>
+$$ab=(1+d)(1-d)=1-d^2=1-2^{-46}.$$
+<p>1 左侧的间距是 $2^{-24}$，乘积距 1 远小于半步 $2^{-25}$，所以先舍入乘积会得到 1，加上 −1 得到零。融合路径先消掉 1，剩下 $-2^{-46}$。它本身是一个可精确表示的二次幂，因而完整保留下来。这就是终端中约 $-1.4211\times10^{-14}$ 的来源。</p>
+<h3>检查寄存器里的两条路径</h3>
+<p>只在支持 FMA 和相应向量状态的 x86-64 环境运行下面的可执行文件。缺少该特性时沿用第 7 节命令，融合函数可能转而调用数学库。第二条编译命令只生成汇编，采用 Intel 操作数顺序。</p>
+<pre><code>zig c++ -std=c++20 -Wall -Wextra -O2 -ffp-contract=off -mfma examples/float32.cpp -o float32.exe
+.\float32.exe
+zig c++ -std=c++20 -O2 -ffp-contract=off -mfma -S -masm=intel examples/float32.cpp -o float32.s</code></pre>
+<p>下面从本次生成的<a href="results/float32.s">汇编</a>中摘出两个对外可见的函数，略去调试信息和伪指令。</p>
+<pre><code>@@FLOAT_ASM@@</code></pre>
+<p>按 <a href="https://learn.microsoft.com/en-us/cpp/build/x64-calling-convention">Windows x64 调用约定</a>，三个浮点参数依次位于 XMM0、XMM1、XMM2 的低 32 位。<code>vmulss</code> 取前两个数相乘，把已舍入的单精度乘积写入 XMM0 低位。<code>vaddss</code> 读取它与 XMM2，再把结果写回 XMM0。第二个函数的 <code>vfmadd213ss</code> 把第二个操作数乘以旧的第一操作数，再加第三个操作数，写回第一操作数。后缀 <code>ss</code> 表示标量单精度。两个函数均从 XMM0 返回结果，算术指令没有显式内存操作数。<code>ret</code> 使用栈中的返回地址。</p>
+<p>这里固定输入、目标架构与编译选项，只改变乘加的语义。摘录里算术指令从两条减到一条，乘与加之间单独舍入的依赖也随之消失。但连续点积仍有从旧累加器到新累加器的依赖。若输入来自内存，访存还可能主导时间。分成多个累加器可以增加独立工作，也会改变加法次序。本次只核对数值与生成指令，没有计时，无法由此推算加速比。</p>
+<h3>从运行库读到研究问题</h3>
+<p>对照 LLVM compiler-rt 的 <a href="https://github.com/llvm/llvm-project/blob/llvmorg-21.1.8/compiler-rt/lib/builtins/truncdfsf2.c">truncdfsf2.c</a>（固定标签 llvmorg-21.1.8）。入口 <code>__truncdfsf2(double)</code> 返回 <code>float</code>，通过源、目标精度宏实例化 <a href="https://codebrowser.dev/llvm/compiler-rt/lib/builtins/fp_trunc_impl.inc.html">fp_trunc_impl.inc</a> 的 <code>__truncXfYf2__</code>。先找 <code>roundMask</code> 和 <code>halfway</code>，对应第 5 节的余数掩码和半步。再找 <code>denormalizedSignificand</code>，观察次正规路径怎样保存右移丢掉的信息。这个软件后端提供了可读的对照，实际目标也可直接用硬件转换指令，不能据此断言本机调用了这段库代码。</p>
+<p>如果要保存一次乘法丢掉的部分，可以先算 $p=\mathrm{RN}(ab)$，再算 $r=\mathrm{fma}(a,b,-p)$。若乘积未上溢且残差可精确表示，则第二步返回精确的 $ab-p$，从而实数意义上的 $p+r=ab$。本节恰好给出了 $p=1$ 的实例。Ogita、Rump 和 Oishi 在 <a href="https://www.tuhh.de/ti3/paper/rump/OgRuOi05.pdf">Accurate Sum and Dot Product（2005），算法 3.5</a> 中用这一技巧构造乘积的无误差变换。若残差小到无法表示，等式可能失效。即使拆分精确，后续还要研究怎样把多对高低部分累加起来。</p>
+</section>
+
+<section id="float-practice">
+<h2>习题、解答与延伸阅读</h2>
+<details><summary>01 · 手算　不用程序解码 BE200000，向更大的数移动一步，位串怎样变？</summary><p>符号为 1，指数域 124，小数域为 <code>200000</code>，所以值是 $-(1+1/4)2^{-3}=-0.15625$。向更大方向移动意味着减小绝对值，位串减一得到 <code>BE1FFFFF</code>，数值增加 $2^{-26}$。用编解码器核验。</p></details>
+<details><summary>02 · 证明　精度为 p 的二进制格式第一次漏掉哪个正整数？</summary><p>假设指数范围覆盖从 0 到 $p$。小于 $2^p$ 的正整数最多有 $p$ 个二进制位，都能规格化后精确存储。$2^p$ 只有一个非零位，也能存储。它所在区间的间距为 $2^{p-(p-1)}=2$，故首次遗漏 $2^p+1$。binary64 中相应阈值为 $2^{53}+1$。</p></details>
+<details><summary>03 · 边界　最大正次正规数和最小正规格化正数的中点选谁？</summary><p>以 $2^{-149}$ 为单位，编号依次为 $2^{23}-1$ 与 $2^{23}$。后者是偶数，所以中点取 <code>00800000</code>。若右移之后无条件用 23 位掩码截断，进位会被抹掉，错误地生成零。</p></details>
+<details><summary>04 · 编程　给出一个有限值的数值后继，怎样处理 −0 和负数？</summary><p>传入位串并限定输入为有限值。两个零都返回最小正次正规数。负非零数的编码随数值上升而递减。最大有限正数的后继为正无穷。把结果与 <code>std::nextafter(x, F::infinity())</code> 的位串对比，注意两个参数都用 float。</p><pre><code>U next_up(U w) {
+    if ((w &amp; ~sign) == 0) return 1;
+    return (w &amp; sign) ? w - 1 : w + 1;
+}</code></pre></details>
+<details><summary>05 · 研究　融合乘加能否保证整个点积精确？</summary><p>取三对因子 $(2^{24},1),(1,1),(-2^{24},1)$，累加器初值为零。按顺序每次用 FMA，第二步仍在中点舍回 $2^{24}$，最后得到 0。先处理第一、三对则得到 1。每次融合都符合定义，误差来自不同步骤之间的写回。可编写两个循环，固定编译参数，记录每步位串，比较首次不同的位置。</p></details>
+<h3>阅读路线 · 2026-12-23</h3>
+<ul class="refs">
+<li><a href="https://standards.ieee.org/ieee/754/6210/">IEEE Std 754-2019</a>　已发布的浮点算术标准。按第 3、4、5、7 章查格式、舍入方向、运算和异常。先查 <code>roundTiesToEven</code> 与 <code>fusedMultiplyAdd</code>，再看默认异常处理。</li>
+<li><a href="https://docs.oracle.com/cd/E19059-01/stud.10/819-0499/ncg_math.html">Oracle Numerical Computation Guide，第 2 章</a>　读 Single Format 和 Gradual Underflow，拿表中的十六进制边界测试解码器。此资料依据早期标准，适合核对基本布局。</li>
+<li><a href="https://clang.llvm.org/docs/ClangCommandLineReference.html">Clang 参数参考</a>　搜索 <code>-ffp-contract</code>。再翻 <a href="https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html">Intel 软件开发手册卷 2</a> 的 VFMADD213SS，核对源操作数顺序。在线手册会更新，实测版本见第 7 节。</li>
+<li><a href="https://docs.nvidia.com/cuda/floating-point/index.html">NVIDIA Floating Point and IEEE 754，第 2、3 节</a>　沿同一组点积比较串行、融合与树形计算的舍入位置。这里没有测试 GPU。</li>
+</ul>
+<aside class="note"><b>下一章的起点</b>我们已经给单次舍入的相对误差划了上界，习题 5 却让精确值 1 变成了 0。怎样从每一步的误差估计整段程序的误差？第三章将从求和次序和相消开始。</aside>
+</section>
+<footer><button data-open="01">← 第一章</button><a href="#ch02">↑ 返回章首</a><button data-open="03">下一章提纲　数值误差与稳定性 →</button></footer>

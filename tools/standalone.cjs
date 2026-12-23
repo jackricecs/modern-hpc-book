@@ -10,7 +10,9 @@ if(css.includes('url(fonts/'))throw Error('external font');
 const html=read('index.html')
   .replace('<link rel="stylesheet" href="assets/katex/katex.min.css">',()=>'<style>/*\n'+read('assets/katex/LICENSE')+'*/\n'+css+'</style>')
   .replace('<link rel="stylesheet" href="assets/book.css">',()=>'<style>'+read('assets/book.css')+'</style>')
-  .replace('<script src="assets/book.js"></script>',()=>'<script>'+read('assets/book.js')+'</script>')
+  .replace(/<script src="(assets\/\w+\.js)"><\/script>/g,(_,file)=>'<script>'+read(file)+'</script>')
   .replace(/href="((?:examples|results)\/[^"]+|README.md)"(?: download)?/g,(_,p)=>
     'href="'+data('text/plain;charset=utf-8',p)+'" download="'+path.basename(p)+'"');
+if(/<script src=|<link rel="stylesheet"|href="(?:examples|results)\//.test(html))
+  throw Error('standalone reader still references local resources');
 fs.writeFileSync(file,html);

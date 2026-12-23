@@ -1,0 +1,13 @@
+80000000  s=1 E=  0 f=000000  zero      -0
+00000001  s=0 E=  0 f=000001  subnormal 1.4012984643248171e-45
+007fffff  s=0 E=  0 f=7fffff  subnormal 1.1754942106924411e-38
+00800000  s=0 E=  1 f=000000  normal    1.1754943508222875e-38
+3dcccccd  s=0 E=123 f=4ccccd  normal    0.10000000149011612
+3f800000  s=0 E=127 f=000000  normal    1
+4b800000  s=0 E=151 f=000000  normal    16777216
+7f7fffff  s=0 E=254 f=7fffff  normal    3.4028234663852886e+38
+7f800000  s=0 E=255 f=000000  infinity  inf
+7fc00001  s=0 E=255 f=400001  NaN       payload in raw word
+2^24 + 1 = 16777216   2^24 + 3 = 16777220
+separate = 0   fused = -1.4210854715202004e-14
+PASS edges and 100000 samples (seed 0x754)

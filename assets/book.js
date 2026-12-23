@@ -9,12 +9,19 @@ const chapters=parts.flatMap(p=>p.items);
 const qTitle=c=>safe(c.id+'  '+c.title);
 const caption=p=>p.id+'　'+p.title;
 const popup=$('popup');
+if(location.hostname==='jackricecs.github.io'){
+  $('offline').href='modern-hpc-book.html';
+  $('offline').download='modern-hpc-book.html';
+  $('offline').hidden=false;
+}
 function hideSide(){document.body.classList.remove('open')}
 $('menu').onclick=()=>document.body.classList.toggle('open');
 $('shade').onclick=hideSide;
-all('#compact a').forEach(a=>a.onclick=hideSide);
+const articles=all('main article');
+const published=c=>!!$('ch'+c.id);
+$('compactToc').onclick=hideSide;
 $('tree').innerHTML=parts.map((p,i)=>'<details '+(!i?'open':'')+'><summary><span>'+p.id+'</span>'+safe(p.title)+'</summary>'+
-  p.items.map(c=>'<button data-open="'+c.id+'" '+(c.id==='01'?'class="current" aria-current="page"':'')+'>'+qTitle(c)+(c.id==='01'?'':'<small>提纲</small>')+'</button>').join('')+'</details>').join('');
+  p.items.map(c=>'<button data-open="'+c.id+'">'+qTitle(c)+(published(c)?'':'<small>提纲</small>')+'</button>').join('')+'</details>').join('');
 $('expand').onclick=()=>{
   const open=$('expand').textContent==='展开全部';
   all('#tree details').forEach(d=>d.open=open);
@@ -30,14 +37,14 @@ function show(name,html){
 function jump(id){
   if(popup.open)popup.close();
   hideSide();
-  location.hash=id;
-  $(id).scrollIntoView();
+  if(location.hash==='#'+id)$(id).scrollIntoView();
+  else location.hash=id;
 }
 $('close').onclick=()=>popup.close();
 popup.onclick=e=>{if(e.target===popup)popup.close()};
 function outline(){
   show('全书大纲 · 12 篇 / 60 章 / 6 份附录',parts.map(p=>'<h3>'+safe(caption(p))+'</h3>'+
-    p.items.map(c=>'<button class="result" data-open="'+c.id+'"><b>'+qTitle(c)+'</b><small>'+(c.id==='01'?'可阅读':'提纲')+'</small><div>'+safe(c.topics)+'</div></button>').join('')+(p.project?'<p>篇末工程　'+safe(p.project)+'</p>':'')).join(''));
+    p.items.map(c=>'<button class="result" data-open="'+c.id+'"><b>'+qTitle(c)+'</b><small>'+(published(c)?'可阅读':'提纲')+'</small><div>'+safe(c.topics)+'</div></button>').join('')+(p.project?'<p>篇末工程　'+safe(p.project)+'</p>':'')).join(''));
 }
 $('outline').onclick=outline;
 $('guide').onclick=()=>show('编写指南','<div class="guide">'+window.guide.split('\n').map(l=>l.startsWith('#')?'<h3>'+safe(l.replace(/^#+ /,''))+'</h3>':'<p>'+safe(l)+'</p>').join('')+'</div>');
@@ -47,7 +54,7 @@ document.addEventListener('click',e=>{
   if(btn.dataset.jump)return jump(btn.dataset.jump);
   if(btn.dataset.copy)return copy(btn);
   const c=chapters.find(c=>c.id===btn.dataset.open);
-  if(c.id==='01')return jump('top');
+  if(published(c))return jump('ch'+c.id);
   const p=parts.find(p=>p.items.includes(c));
   show(caption(p),'<div class="over">章节提纲 · 正文待写</div><h2>'+qTitle(c)+'</h2><p>'+safe(c.topics)+'</p>'+(p.project?'<div class="note"><b>本篇综合项目</b>'+safe(p.project)+'</div>':'')+'<button class="solid" data-open="01">阅读第一章</button> <button id="backlist">全书大纲</button>');
   $('backlist').onclick=outline;
@@ -62,12 +69,12 @@ async function copy(btn){
   }
   setTimeout(()=>btn.textContent=old,1600);
 }
-const sections=all('main section');
-const passages=sections.flatMap((s,i)=>all('p,h3,li,pre,summary,.katex-display',s).map(el=>{
+const sectionNum=(article,i)=>Number(article.dataset.chapter)+'.'+(i+1);
+const passages=articles.flatMap(article=>all('section',article).flatMap((s,i)=>all('p,h3,li,pre,summary,tr,.katex-display',s).map(el=>{
   const t=el.cloneNode(true);
   all('.katex-html',t).forEach(x=>x.remove());
-  return {id:s.id,label:'1.'+(i+1)+'  '+s.querySelector('h2').textContent,text:t.textContent.replace(/\s+/g,' ')};
-}));
+  return {id:s.id,label:sectionNum(article,i)+'  '+s.querySelector('h2').textContent,text:t.textContent.replace(/\s+/g,' ')};
+})));
 function find(){
   show('搜索正文、源代码和全书提纲','<input id="query" placeholder="试试 补码、ripple 或 Highway" aria-label="关键字"><div id="hits"></div>');
   const input=$('query');input.focus();
@@ -78,7 +85,7 @@ function find(){
     $('hits').innerHTML=hits.slice(0,22).map(p=>{
       const start=Math.max(0,p.text.toLowerCase().indexOf(q)-25);
       return '<button class="result" data-jump="'+p.id+'"><b>'+safe(p.label)+'</b><div>'+safe(p.text.slice(start,start+95))+'</div></button>';
-    }).join('')+items.map(c=>'<button class="result" data-open="'+c.id+'">'+qTitle(c)+'<small>'+(c.id==='01'?'正文':'提纲')+'</small></button>').join('')||'<p>没有找到内容，请换一个关键词。</p>';
+    }).join('')+items.map(c=>'<button class="result" data-open="'+c.id+'">'+qTitle(c)+'<small>'+(published(c)?'正文':'提纲')+'</small></button>').join('')||'<p>没有找到内容，请换一个关键词。</p>';
   };
   input.onkeydown=e=>{if(e.key==='Enter')$('hits').querySelector('button')?.click()};
   input.oninput();
@@ -99,16 +106,37 @@ let size=Number(read('size'))||0;
 function font(){document.documentElement.style.setProperty('--body',[17,19,21,15][size]+'px')}
 font();
 $('font').onclick=()=>{size=(size+1)%4;font();save('size',size)};
-const last=Number(read('progress'));
 const maxScroll=()=>document.documentElement.scrollHeight-innerHeight;
-if(last>0.008&&!location.hash){
-  $('resume').hidden=false;
-  $('resume').textContent='续读至 '+Math.round(last*100)+'% →';
-  $('compactResume').hidden=false;
-  $('compactResume').textContent=$('resume').textContent;
-  $('compactResume').onclick=$('resume').onclick=()=>{hideSide();scrollTo(0,last*maxScroll());$('resume').hidden=$('compactResume').hidden=true};
+let current,sections,timer,progressKey;
+function route(){
+  const target=$(location.hash.slice(1));
+  const article=target?.closest('article')||articles[0];
+  if(current!==article){
+    if(current)stop();
+    current=article;
+    const id=article.dataset.chapter;
+    articles.forEach(a=>a.hidden=a!==current);
+    all('[data-links]').forEach(el=>el.hidden=el.dataset.links!==id);
+    all('#tree button').forEach(b=>{
+      if(b.classList.toggle('current',b.dataset.open===id))b.setAttribute('aria-current','page');
+      else b.removeAttribute('aria-current');
+    });
+    document.title=id+' '+article.querySelector('h1').textContent+' · '+document.querySelector('.subtitle').textContent;
+    sections=all('section',article);
+    $('compactToc').innerHTML=$('toc').innerHTML=sections.map((s,i)=>
+      '<a href="#'+s.id+'"><span>'+sectionNum(article,i)+'</span>'+safe(s.querySelector('h2').textContent)+'</a>').join('');
+    progressKey=id==='01'?'progress':'progress:'+id;
+    const last=Number(read(progressKey));
+    for(const b of [$('resume'),$('compactResume')]){
+      b.hidden=!(last>0.008);
+      b.textContent='续读至 '+Math.round(last*100)+'% →';
+      b.onclick=()=>{hideSide();scrollTo(0,last*maxScroll());$('resume').hidden=$('compactResume').hidden=true};
+    }
+  }
+  if(target)target.scrollIntoView();
+  else if(!location.hash)scrollTo(0,0);
+  progress();
 }
-let timer;
 function progress(){
   const v=Math.min(1,Math.max(0,scrollY/Math.max(1,maxScroll())));
   $('progress').style.width=v*100+'%';$('percent').textContent=Math.round(100*v)+'%';
@@ -117,10 +145,15 @@ function progress(){
   all('#toc a').forEach((a,i)=>a.classList.toggle('active',i===idx));
   return v;
 }
-addEventListener('scroll',()=>{const v=progress();clearTimeout(timer);timer=setTimeout(()=>save('progress',v),180)},{passive:true});
-addEventListener('pagehide',()=>{if(scrollY>0)save('progress',progress())});
+addEventListener('scroll',()=>{
+  const v=progress(),key=progressKey;
+  if(!v)return;
+  clearTimeout(timer);timer=setTimeout(()=>save(key,v),180);
+},{passive:true});
+addEventListener('pagehide',()=>{if(scrollY>0)save(progressKey,progress())});
 addEventListener('resize',progress);
-progress();
+addEventListener('hashchange',route);
+route();
 
 // One byte, two decoding rules.
 let byte=128;

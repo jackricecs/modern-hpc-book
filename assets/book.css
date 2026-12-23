@@ -43,7 +43,8 @@ summary:after{content:'+';font:17px var(--mono);color:var(--soft);margin-left:au
 progress{width:100%;height:5px;border-radius:5px;appearance:none;background:var(--line);display:block;margin:10px 0 20px}
 progress::-webkit-progress-bar{background:var(--line)}progress::-webkit-progress-value{background:var(--accent)}
 #resume{font-size:13px;background:var(--pale);margin-bottom:12px}
-.jump{display:block;padding:6px 0;font-size:13px}
+.jump:not([hidden]){display:block;padding:6px 0;font-size:13px}
+#offline{margin:-12px 5px 14px}
 #menu,#shade{display:none}
 #compact{display:none;padding:0 5px 16px}
 #compact summary{display:flex;font-weight:600}
@@ -77,10 +78,11 @@ code,pre{font: .92em/1.65 var(--mono)}
 .readings{display:flex;align-items:baseline;justify-content:space-around;padding:15px 0;border-block:1px solid var(--line);margin-bottom:10px;color:var(--soft);font-size:14px}
 .readings strong{font:600 22px var(--mono);color:var(--accent);margin-left:9px}
 .opening .bar button{font-size:13px;white-space:nowrap;color:var(--accent)}
-main{counter-reset:sec}
+article{counter-reset:sec;scroll-margin-top:120px;--chapter:'1.'}
+#ch02{--chapter:'2.'}
 section{scroll-margin-top:90px;border-top:1px solid var(--line);margin-top:2.7em;padding-top:1.8em;counter-increment:sec}
 h2{font-size:1.53em;margin:.2em 0 .9em}
-section h2:before{content:'1.' counter(sec);font:500 .8em var(--mono);color:var(--accent);margin-right:14px}
+section h2:before{content:var(--chapter) counter(sec);font:500 .8em var(--mono);color:var(--accent);margin-right:14px}
 h3{font-size:1.16em;margin:1.7em 0 .75em}
 li{margin:.6em 0}ul,ol{padding-left:1.5em}
 li::marker{color:var(--accent)}
@@ -114,6 +116,31 @@ svg text{fill:var(--ink);font:16px var(--mono)}
 #summary{font-weight:bold}
 #range{flex:1;min-width:70px;padding:0}
 #count{font:13px var(--mono)}
+.round-controls,.fp-form,.fp-neighbors{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0}
+.round-controls input[type=checkbox]{width:auto}
+.round-controls button{margin-left:auto}
+#roundInput,#fpValue{color:var(--accent);font:600 1.15em var(--mono)}
+#offset{display:block;padding:0;margin:0}
+.scale{margin:36px 16px 16px}
+#numberLine{height:38px;position:relative;border-top:2px solid var(--soft)}
+#numberLine span{position:absolute;top:0;transform:translateX(-50%);font:14px var(--mono);text-align:center;white-space:nowrap}
+#numberLine span:before{content:'';display:block;width:2px;height:8px;margin:0 auto 4px;background:var(--soft)}
+#numberLine .chosen{color:var(--accent);font-weight:bold;background:var(--pale);border-radius:0 0 6px 6px;padding:0 5px 3px}
+#numberLine .chosen:before{background:var(--accent);width:4px}
+#roundPoint{position:absolute;bottom:100%;transform:translateX(-50%);color:var(--rust)}
+.fp-form label{flex:1;min-width:125px;color:var(--soft);font-size:13px}
+.fp-form button{align-self:flex-end}
+#fpBits>div{display:flex;gap:3px;flex-wrap:wrap;margin:7px 0;align-items:center}
+#fpBits b{color:var(--soft);font-size:13px;margin-right:5px}
+#fpBits button{font:15px/1.9 var(--mono);padding:0;width:clamp(20px,1.72vw,28px)}
+#fpBits [aria-pressed=true]{color:white;background:#006d64}
+#fpBits>div:first-child [aria-pressed=true]{background:#b94a20}
+.fp-result{background:var(--paper);padding:12px;border-block:1px solid var(--line);margin:14px 0;text-align:center}
+#fpFields,#fpFormula,.fp-neighbors small{font:14px/2 var(--mono);color:var(--soft)}
+.fp-neighbors{justify-content:space-between}
+#ch02 .scroll table{margin:0;min-width:470px}
+#ch02 .katex{position:relative}
+#ch02 .katex:not(.katex-display *){max-width:100%;overflow:auto hidden;display:inline-block;vertical-align:middle}
 button.solid,.tabs button.active,.lab button:hover,.tabs button:hover{background:#006d64;color:#fff;border-color:transparent}
 .tabs{margin-bottom:0}.tabs button:last-child{margin-left:auto}
 .codebar{font-size:14px;margin-top:22px}
@@ -144,6 +171,9 @@ dialog::backdrop{background:#10282e75}
 #menu{display:block}.subtitle{display:none}.topin{padding:0 16px;gap:7px}main{max-width:790px;padding-top:30px}
 }
 @media(max-width:580px){
+#fpBits button{width:26px}
+#fpBits>div:last-child b{width:100%}
+.round-controls button{margin-left:0}
 #find{width:auto;border:0}kbd,#find span{display:none}.brand{font-size:18px;gap:6px}.brand svg{width:26px}
 .topin{height:58px;gap:2px;padding:0 9px}#side{top:59px;height:calc(100dvh - 59px)}
 main{padding:24px 17px 60px;font-size:calc(var(--body) - 1px)}

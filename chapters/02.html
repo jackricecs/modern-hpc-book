@@ -1,0 +1,124 @@
+<header class="hero">
+  <div class="eyebrow"><b>CHAPTER 02</b> <i></i> 第一篇 · 数字的数学本质与计算机表示</div>
+  <h1>浮点数与 IEEE 754</h1>
+  <p>计数器每次加 1，为什么到了 16,777,216 就停下了？</p>
+  <div class="meta"><span>基础篇</span><span>9 节</span><span>2 个交互实验</span><span>C++20</span></div>
+</header>
+<div class="opening lab">
+  <div class="over">实验 01 <em>/</em> 哪个刻度接住这次加法？</div>
+  <div class="round-controls">
+    <select id="roundMode" aria-label="舍入方向"><option value="nearest">最近，遇中点取偶</option><option value="zero">向零</option><option value="up">向正无穷</option><option value="down">向负无穷</option></select>
+    <label><input type="checkbox" id="negate"> 取相反数</label><button id="roundReset">复位</button>
+  </div>
+  <label for="offset">精确输入　<output id="roundInput"></output></label>
+  <div class="scale">
+    <div id="numberLine" aria-hidden="true"><i id="roundPoint">▼</i>
+      <span data-x="-2" style="left:0%">−2</span><span data-x="-1" style="left:12.5%">−1</span><span data-x="0" style="left:25%">0</span><span data-x="2" style="left:50%">+2</span><span data-x="4" style="left:75%">+4</span><span data-x="6" style="left:100%">+6</span>
+    </div>
+    <input id="offset" type="range" min="-2" max="6" step="0.5" value="1" aria-label="绝对值相对 16777216 的偏移">
+  </div>
+  <div id="roundExplanation" role="status"></div>
+  <small>横轴表示绝对值相对 16,777,216 的偏移。三角形标出输入，底色标出结果。拖动或用方向键，每步移动 0.5。</small>
+</div>
+<p>设一个图像处理内核用 <code>float count</code> 统计通过筛选的像素。每命中一次，就写回 <code>count + 1.0f</code>。假如每个像素都命中，一张 4096 × 4096 的图刚好把计数器送到上面这条数轴的原点。再来一张，最终读数仍然相同。现在试着把偏移从 +1 移到 +3。两次都恰好站在中点，为什么一次向左、一次向右？</p>
+<p>本章沿用<a href="#radix">第一章的位置计数法</a>，只需会算二的整数次幂和带余除法。我们把每次写回看成一次到 binary32 的舍入，默认采用最近偶数规则、保留次正规数、浮点异常不触发陷阱。浏览器可以完成前两个实验。第 7 节需要 C++20 和符合下文布局的 <code>float</code>、<code>double</code>。读完后，你应能从原始位串算出左右邻居，判断哪一次舍入改变了结果。</p>
+
+<section id="grid">
+<h2>把实数放到有限的刻度上</h2>
+<p>如果把一个无符号 32 位整数 $k$ 解释成 $k/256$，小数点就固定在从右数第八位之前。刻度间隔是 $2^{-8}$，最大值是 $2^{24}-2^{-8}$。再腾出一个小数位，最小间隔减半，最大值也减半。无论把小数点钉在哪里，都无法同时精确记录一纳秒的增量和数十年的总秒数。</p>
+<p>换一种分配方法。写下 $13.25=1101.01_2=1.10101_2\times2^3$。移动小数点使首位恰好是 1，移动的距离由指数补偿，这一步叫<strong>规格化</strong>。对任意正实数 $x$，相邻的二次幂把正半轴划成互不重叠的半开区间，所以恰有一个整数 $e$ 满足</p>
+$$2^e\le x&lt;2^{e+1},\qquad 1\le x/2^e&lt;2.$$
+<p>左端取等号很重要。若允许右端也取等号，数 2 就能同时写成 $2.0\times2^0$ 和 $1.0\times2^1$。固定首位后，只需存储它后面的小数和指数。先假设含首位总共保留 $p=4$ 个有效二进制位。</p>
+<div class="scroll" tabindex="0"><table><thead><tr><th>指数</th><th>开头三个刻度</th><th>最后一个刻度</th><th>一步</th></tr></thead><tbody>
+<tr><td>−1</td><td>0.5　0.5625　0.625</td><td>0.9375</td><td>1/16</td></tr>
+<tr><td>0</td><td>1　1.125　1.25</td><td>1.875</td><td>1/8</td></tr>
+<tr><td>1</td><td>2　2.25　2.5</td><td>3.75</td><td>1/4</td></tr>
+</tbody></table></div>
+<p>每行有八个刻度。把第二行所有数字乘二，就得到第三行。指数每增加 1，区间长度和间隔同时加倍。观察 2 的两侧，往左只走 1/8 就能碰到一个数，往右却要走 1/4。这正是章首数轴两侧疏密不同的原因。</p>
+<h3>为什么十进制的 0.1 总有余数？</h3>
+<p>有限二进制小数统一乘上足够大的 $2^k$ 就成为整数。反过来，最简分数 $a/b$ 若能这样写，便有 $b\mid 2^k$，因此分母只能含质因子 2。分母是二次幂时，把分子的二进制表示右移小数点即可，故条件也充分。这里暂不限制位数和指数。</p>
+<p>$1/10$ 的分母含 5。把小数部分反复乘二，取出整数部分，余数按 $0.1\to0.2\to0.4\to0.8\to0.6\to0.2$ 循环。得到 $0.000110011\ldots_2$。即使每个逻辑门都完全正确，写入任何有限宽度的二进制浮点格式时也得做一次选择。</p>
+</section>
+
+<section id="codec">
+<h2>拆开 binary32 的三个字段</h2>
+<p>把实验复位到 1。先翻转小数栏最右边的一位，再翻转符号位。记下两次数值的变化。随后在十进制栏输入 <code>-13.25</code> 并按回车，试着在看下文之前解释为什么指数栏显示 130。</p>
+<div class="lab">
+  <div class="over">实验 02 <em>/</em> 浮点编解码器 · binary32</div>
+  <div class="presets"><button data-word="3f800000">复位到 1</button><button data-word="4b800000">2²⁴</button><button data-word="3dcccccd">0.1</button><button data-word="00800000">最小正规格化数</button><button data-word="00000001">最小正次正规数</button><button data-word="80000000">−0</button><button data-word="7f800000">+∞</button><button data-word="7fc00001">NaN</button></div>
+  <form class="fp-form" id="decimalForm"><label>十进制输入<input id="fpDecimal" spellcheck="false" autocomplete="off"></label><button>编码</button></form>
+  <form class="fp-form" id="hexForm"><label>十六进制位串<input id="fpHex" spellcheck="false" autocomplete="off"></label><button>解码</button></form>
+  <div id="fpMessage" class="invalid" role="alert"></div>
+  <div id="fpBits"></div>
+  <div class="fp-result" role="status"><div id="fpFields"></div><strong id="fpValue"></strong><div id="fpFormula"></div></div>
+  <div class="fp-neighbors"><div><button id="previousFloat">← 前一个</button> <small id="previousFloatGap"></small></div><div><small id="nextFloatGap"></small> <button id="nextFloat">后一个 →</button></div></div>
+  <small>各栏从高位到低位排列。点击或用 Tab 和空格翻转。按钮旁标出到相邻数的距离，横线表示没有有限距离。十进制输入先解析为 JavaScript Number，再转成 binary32。精确检查原始编码请用十六进制栏。</small>
+</div>
+<p>把位串当作第一章的无符号整数 $w$。最高位 $s$ 决定正负，接下来的八位构成偏置指数 $E$，最低 23 位构成整数 $F$。用除法取高位，再用余数丢掉多余的高位，得到</p>
+$$s=\lfloor w/2^{31}\rfloor,\quad E=\lfloor w/2^{23}\rfloor\bmod 256,\quad F=w\bmod 2^{23}.$$
+<p>对 $1\le E\le254$，真实指数 $e=E-127$。首位 1 由规则补回，所以有效精度 $p=24$。两种等价的写法分别适合手算和编程。</p>
+$$x=(-1)^s\left(1+\frac F{2^{23}}\right)2^{E-127}
+=(-1)^s(2^{23}+F)2^{E-150}.$$
+<p>对 −13.25，规格化后小数部分是 $.10101_2=21/32$，故 $s=1$，$E=3+127=130$，$F=21\times2^{18}$。把三个字段连起来，每四位换成一个十六进制数。</p>
+<pre><code>1 | 10000010 | 10101000000000000000000
+1100 0001 0101 0100 0000 0000 0000 0000
+   C    1    5    4    0    0    0    0</code></pre>
+<p>反向代回得到 $-(1+21/32)\times8=-13.25$。在小端机器上从低地址向高地址读这四个字节会看到 <code>00 00 54 C1</code>。实验栏按整数的高位在左书写。把缓冲区按字节打印时，先确认字节序再比对。</p>
+</section>
+
+<section id="exceptional">
+<h2>零附近的刻度与特殊值</h2>
+<p>选择最小的正规格化正数 <code>00800000</code>，按一次“前一个”。指数变成了 0，小数位全亮。若继续补回首位 1，数轴会在哪里断开？</p>
+<p>$E=1$ 这一行的起点为 $2^{-126}$，步长为 $2^{-149}$。要把这把尺子一直延伸到零，可以保持缩放指数 −126，去掉隐含的 1。这样 $E=0$ 时就得到</p>
+$$x=(-1)^s\,(0.F)_2\,2^{-126}=(-1)^s F\,2^{-149}.$$
+<p>这里 $0.F$ 中的 $F$ 代表补齐到 23 位的二进制串。$F\ne0$ 时称为<strong>次正规数</strong>（subnormal）。最大正次正规数与下一个数的差恰为</p>
+$$2^{-126}-(2^{23}-1)2^{-149}=2^{-149}.$$
+<p>两个相邻刻度相减仍能保留这个差，这叫渐进下溢。如果把次正规结果直接冲成零，上式的非零差就消失了。代价是越接近零，可用的有效位越少。最小正次正规数再除以二，恰好卡在它自己和零之间，最近偶数规则会选零。</p>
+<div class="scroll" tabindex="0"><table><thead><tr><th>指数 E</th><th>小数 F</th><th>解释</th><th>例子</th></tr></thead><tbody>
+<tr><td>0</td><td>0</td><td>带符号的零</td><td>80000000 → −0</td></tr>
+<tr><td>0</td><td>非零</td><td>次正规数</td><td>00000001 → $2^{-149}$</td></tr>
+<tr><td>1 至 254</td><td>任意</td><td>规格化数</td><td>3F800000 → 1</td></tr>
+<tr><td>255</td><td>0</td><td>无穷大（Infinity）</td><td>FF800000 → $-\infty$</td></tr>
+<tr><td>255</td><td>非零</td><td>非数（NaN）</td><td>7FC00001 → 安静 NaN</td></tr>
+</tbody></table></div>
+<h3>比较相等能保证互换吗？</h3>
+<p>IEEE 默认运算中 $+0=-0$，但 $1/(+0)=+\infty$，$1/(-0)=-\infty$，这两次除法都会报告除零。用 <code>std::signbit</code> 可以读出符号。实验中的相邻按钮沿数值大小移动，从任一零向左都到最小负幅度的非零数，向右都到最小正数。</p>
+<p>无穷仍有大小顺序。$+\infty- (+\infty)$ 和 $0/0$ 则没有唯一的数值答案，默认产生安静 NaN 并报告无效操作。NaN 与任何数都无序，连 <code>x == x</code> 也为假。分类用 <code>std::isnan</code>。信号 NaN 参与通常的算术会报告无效操作并安静化。不同 NaN 位串可携带诊断信息，经过算术或格式转换后，不能假定这些位原样保留。</p>
+<p>还要区分结果类别和异常标志。精确的 $2^{-126}/2$ 是次正规数，默认处理下无需置下溢标志。微小且不精确的结果才会在默认处理中置下溢标志。超出范围可能报告上溢，舍入改变精确值通常报告不精确。连同前面的无效操作和除零，这五类标志记录的是计算经历。只看一个无穷大的位串，无法判断它来自除零、上溢还是直接读入。</p>
+</section>
+
+<section id="ulp">
+<h2>ULP、机器精度与误差界</h2>
+<p>固定 $e$，让 $F$ 加一。解码式中的常数项相消，得到末位单位（unit in the last place，ULP）。本章在正规格化区间按绝对值所在的半开区间定义 ULP，在零和次正规区沿用最小步长。</p>
+$$\operatorname{ulp}(x)=\begin{cases}
+2^{e-23},& 2^e\le |x|&lt;2^{e+1},\ -126\le e\le127,\\
+2^{-149},& |x|&lt;2^{-126}.
+\end{cases}$$
+<p>这是末位的权重。在最大的有限值处它仍有定义，向上却没有下一个有限数。对 1 按一次“前一个”，得到 $1-2^{-24}$。复位后按一次“后一个”，得到 $1+2^{-23}$。如果有人问“1 附近两个浮点数差多少”，先确认他量的是哪一侧。</p>
+<h3>为什么有的书里 epsilon 差一倍？</h3>
+<p>本章把 Machine Epsilon 定义为从 1 到其较大邻居的距离，对应 C++ 的 <code>std::numeric_limits&lt;float&gt;::epsilon()</code>。最近舍入的单位舍入误差记为 $u$。推广到含隐含位共 $p$ 位的二进制格式，有</p>
+$$\varepsilon=2^{1-p},\qquad u=\varepsilon/2=2^{-p}.$$
+<p><strong>单次舍入界。</strong> 设 $x$ 是精确实数，$2^{-126}\le |x|\le (2-2^{-23})2^{127}$。记 $\mathrm{RN}(x)$ 为最接近的 binary32 值，中点取偶。若 $|x|$ 落在指数为 $e$ 的区间内，相邻刻度相距 $2^{e-23}$。无论落在两点之间何处，到较近一端至多走半步。再用 $|x|\ge2^e$ 作分母的下界，得到</p>
+$$|\mathrm{RN}(x)-x|\le 2^{e-24},\qquad
+\frac{|\mathrm{RN}(x)-x|}{|x|}\le\frac{2^{e-24}}{2^e}=2^{-24}.$$
+<p>所以可写成 $\mathrm{RN}(x)=x(1+\delta)$，其中 $|\delta|\le u$。进入次正规区后，绝对误差仍至多 $2^{-150}$，相对误差却可能达到 1，例如 $x=2^{-151}$ 舍入为零。不能把上面的相对界直接套过去。精确值为零时，相对误差这个商本身就没有定义。</p>
+<aside class="note"><b>回到像素计数器</b>在 $[2^{23},2^{24})$ 内，步长恰为 1，更小的非负整数也都可精确表示。到 $2^{24}$ 时，步长变为 2。若计数必须逐个准确，先选能容纳总数的整数类型，最后算比例时再转换。若仍用 float，改为每次加 2 只能把同类问题推迟到下一个区间。</aside>
+</section>
+
+<section id="rounding">
+<h2>中点取偶与舍入电路</h2>
+<p>为了算 $2^{24}+1$，先把两个数按同一指数写开。小数点右侧只能保留 23 位，而 1 在对齐后落到第 24 位。设竖线表示存储边界。</p>
+<pre><code>2^24   1.00000000000000000000000 | 0   × 2^24
+   1   0.00000000000000000000000 | 1   × 2^24
+   3   0.00000000000000000000001 | 1   × 2^24</code></pre>
+<p>两次加法中，竖线右边都是半步。加 1 时保留部分最低位是 0，结果留在 $2^{24}$。加 3 时最低位是 1，必须进位，结果为 $2^{24}+4$。这里的“偶”指保留的有效数整数为偶数。候选整数 16,777,218 和 16,777,220 的十进制末位都为偶数，靠它们无法判定。</p>
+<h3>怎样把任意长的尾巴压成几个信号？</h3>
+<p>把非负整数 $m$ 右移 $k\ge1$ 位，写作 $m=q2^k+r$，其中 $0\le r&lt;2^k$。距离下端是 $r$，距离上端是 $2^k-r$。比较这两个距离，恰好等价于比较 $r$ 与 $2^{k-1}$。</p>
+$$q'=q+\mathbf{1}\left[r&gt;2^{k-1}\ \lor\ (r=2^{k-1}\land q\bmod 2=1)\right].$$
+<p>把 $q$ 的最低位记为 $L$。丢弃部分从高到低，第一位叫保护位 $G$，第二位叫舍入位 $R$，再往后的位做逻辑或得到粘滞位 $S$，不足补零。$G=0$ 时不到半步。$G=1$ 且 $R=S=0$ 时正好半步。其余 $G=1$ 的情况都超过半步。因此只需</p>
+$$\mathrm{increment}=G\land(R\lor S\lor L).$$
+<p>例如保留 <code>1010</code>，丢弃 <code>10000</code>，中点取偶后仍为 <code>1010</code>。若只把末位改成 1，粘滞位就能使结果变为 <code>1011</code>。这说明对阶右移时为什么要记录移出去的 1。这个逻辑描述最终规格化后的舍入判定，真实加法器还需要处理进位、异号相减和前导零。</p>
+<h3>方向也属于运算条件</h3>
+<p>回到<a href="#ch02">实验 01</a>，选偏移 +1，勾选取相反数。向正无穷得到 −16,777,216，向负无穷得到 −16,777,218，向零与前者相同。三种定向舍入在非精确时的误差可接近整步。IEEE 754 还定义最近且中点远离零的规则，二进制实现不一定提供，实验只模拟上面四种常用模式。</p>
+<p>取 $0.1$ 再算一次。因为 $2^{-4}\le0.1&lt;2^{-3}$，把数值除以该区间的步长 $2^{-27}$，得到 $13\,421\,772.8$。最近整数是 13,421,773，减去隐含位的 $2^{23}$ 就有 $F=5\,033\,165$。配上 $E=123$ 得到 <code>3DCCCCCD</code>。存入的准确值为 $13421773/134217728$，比 $1/10$ 多了五分之一步。</p>
+</section>

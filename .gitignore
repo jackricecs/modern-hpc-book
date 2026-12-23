@@ -1,11 +1,13 @@
 /build/
 /modern-hpc-book.html
+/modern-hpc-book.zip
 /test-reader.html
 *.exe
 *.pdb
 *.obj
 *.o
 /adder
+/float32
 /adder.s
 /zig-cache/
 .zig-cache/
