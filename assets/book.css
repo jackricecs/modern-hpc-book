@@ -138,9 +138,9 @@ svg text{fill:var(--ink);font:16px var(--mono)}
 .fp-result{background:var(--paper);padding:12px;border-block:1px solid var(--line);margin:14px 0;text-align:center}
 #fpFields,#fpFormula,.fp-neighbors small{font:14px/2 var(--mono);color:var(--soft)}
 .fp-neighbors{justify-content:space-between}
-:is(#ch02,#ch03,#ch04) .scroll table{margin:0;min-width:470px}
-:is(#ch02,#ch03,#ch04) .katex{position:relative}
-:is(#ch02,#ch03,#ch04) .katex:not(.katex-display *){max-width:100%;overflow:auto hidden;display:inline-block;vertical-align:middle}
+:is(#ch02,#ch03,#ch04,#ch05) .scroll table{margin:0;min-width:470px}
+:is(#ch02,#ch03,#ch04,#ch05) .katex{position:relative}
+:is(#ch02,#ch03,#ch04,#ch05) .katex:not(.katex-display *){max-width:100%;overflow:auto hidden;display:inline-block;vertical-align:middle}
 button.solid,.tabs button.active,.lab button:hover,.tabs button:hover{background:#006d64;color:#fff;border-color:transparent}
 .tabs{margin-bottom:0}.tabs button:last-child{margin-left:auto}
 .codebar{font-size:14px;margin-top:22px}
@@ -242,6 +242,7 @@ footer{font-size:13px}
 }
 #ch03{--chapter:'3.'}
 #ch04{--chapter:'4.'}
+#ch05{--chapter:'5.'}
 .num-controls,.num-controls label,.num-slider,.num-chips,.num-key{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .num-controls,.num-slider,.num-chips{margin:14px 0}
 .num-controls label,.num-slider,.num-key,.num-controls a{font-size:14px}
@@ -415,4 +416,71 @@ pre{scroll-margin-top:140px}
   #rgbPreview,#rgbPreview b{font-size:12px}
   #idsBytes>div{grid-template-columns:1fr minmax(62px,1fr) 1fr;font-size:12px}
   #idsBytes b{padding:1px 3px}
+}
+
+/* Chapter 5 */
+.lp-lab{container-type:inline-size}
+.lp-lab .num-results>div{min-width:130px}
+.lp-lab .num-results b{font-size:15px;overflow-wrap:anywhere}
+.lp-lab .num-slider output{min-width:22px}
+.lp-lab .scroll{margin:12px 0;background:var(--paper);border-radius:8px}
+#ch05 .lp-lab .scroll table{min-width:100%;margin:0;white-space:nowrap;font:14px/1.65 var(--mono)}
+#ch05 .lp-lab :is(td,th){padding:8px 10px;text-align:right}
+#ch05 .lp-lab :is(td,th):first-child{text-align:left}
+#ch05 .lp-lab th{font:600 13px var(--ui)}
+.lp-lab .num-controls input{flex:1;min-width:88px;width:160px;padding:5px 8px}
+#wtGraph{width:100%;display:block;max-height:275px;overflow:visible}
+#wtGraph polyline,#wtGraph .wt-axis{fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round}
+#wtGraph .wt-axis{color:var(--soft);stroke-width:1;stroke-dasharray:3 3}
+#wtGraph text{fill:var(--soft);text-anchor:middle;font:12px var(--mono)}
+.wt-m{color:var(--accent)}.wt-c{color:#5074c4}.wt-d{color:var(--rust)}
+:root[data-mode=dark] .wt-c{color:#96baff}
+#wtGraph circle{fill:currentColor}
+#wtGraph .wt-c polyline{stroke-dasharray:4 3}
+.lp-legend{display:flex;justify-content:center;gap:6px 18px;flex-wrap:wrap;font-size:13px}
+.lp-legend span:before{content:'';display:inline-block;width:10px;height:10px;border-radius:2px;background:currentColor;margin-right:6px}
+#tinyBits{display:flex;gap:5px}
+#tinyBits button{padding:8px 0;flex:1;min-width:0}
+#tinyBits b{display:block;font:600 22px/1.7 var(--mono)}
+#tinyBits .sign{background:var(--hi);color:var(--rust)}
+#tinyBits .exp{background:var(--pale);color:var(--accent)}
+#tinyBits button:hover{box-shadow:inset 0 0 0 2px var(--rust)}
+#tinyBits .frac:hover{color:var(--ink);background:var(--paper)}
+#microTable button{width:100%;text-align:left;padding:4px 7px}
+#microTable button[aria-pressed=true]{background:#006d64;color:white}
+#microTable tr:has([aria-pressed=true]){background:var(--pale)}
+#microCells{display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:4px;margin:10px 0}
+#microCells button{padding:8px 0;font:14px var(--mono);min-width:0;color:var(--soft)}
+#microCells .lost{color:var(--rust);background:var(--hi)}
+#microCells .changed{background:var(--pale);color:var(--accent)}
+#microCells .over{background:#9c3018;color:white}
+#microCells button.start{border-left:3px solid var(--ink)}
+#microCells button:is([aria-pressed=true],:hover){background:var(--ink);color:var(--paper)}
+#microWarning{display:block;color:var(--rust)}
+#microLabel{font-weight:600}
+#microTable td:first-child{position:sticky;left:0;background:var(--paper)}
+#microTable button:focus-visible{outline-offset:0}
+@container (max-width:540px){
+  #microCells{grid-template-columns:repeat(8,minmax(0,1fr))}
+  #ch05 .lp-lab :is(td,th){padding:7px 6px}
+  #tinyBits{gap:2px}
+  #tinyBits small{font-size:11px}
+  .lp-lab .num-results>div{min-width:46%;padding:7px 4px}
+  .lp-lab .num-results b{font-size:13px}
+  .lp-lab .num-controls input{max-width:100%}
+  #wtGraph text{font-size:16px}
+}
+
+#microTable .lp-short{display:none}
+@container (max-width:480px){
+  #microTable .lp-full{display:none}
+  #microTable .lp-short{display:inline}
+  #ch05 #micro-lab tr :is(td,th){font-size:12px;padding:6px 4px}
+  #microTable button{font-size:12px;padding:5px 4px}
+  #ch05 #micro-lab .scroll table{font-size:12px}
+  #wtGraph text{font-size:14px}
+}
+@container (max-width:315px){
+  #ch05 #micro-lab tr :is(td,th){padding:5px 2px}
+  #microTable button{padding:5px 2px}
 }

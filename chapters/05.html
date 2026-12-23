@@ -1,0 +1,165 @@
+<header class="hero">
+<div class="eyebrow"><b>CHAPTER 05</b><i></i>第一篇 · 数字的数学本质与计算机表示</div>
+<h1>低精度数值格式</h1>
+<p>训练日志里，梯度有值，学习率也正常。连续更新 16 次后，抽查的权重却还停在 1。把同一个权重交给 FP32 保存，低精度模型就跟着动了。差别发生在哪一次写回？</p>
+<div class="meta"><span>13 节</span><span>7 个交互实验</span><a href="#micro-lab">篇末工程 · 低精度模拟器</a><a href="#code05">附录 · 代码逐行解读 →</a></div>
+</header>
+<section id="master-lab">
+<h2>权重为什么连续十六步都没动</h2>
+<p>从一个参数开始。初值 $w_0=1$，每步都要减去 $\delta=2^{-12}$。把梯度和学习率的乘积固定下来，就可以单独检查<strong>保存参数</strong>时的舍入。接下来比较两种常见写法，一种每步都只留下低精度结果，另一种额外保存一份 FP32 主权重，前向计算使用从它转换出的副本。</p>
+<div class="lab opening lp-lab">
+<div class="over">实验 01　跟踪同一个参数的三条轨迹</div>
+<div class="num-controls"><label>写回格式<select id="wtFormat"><option>BF16</option><option>FP16</option></select></label><button id="wtReset">复位</button></div>
+<label class="num-slider"><span>每步减去 2<sup>−<output id="wtPower"></output></sup></span><input id="wtExp" type="range" min="10" max="16" value="12" aria-label="更新量的负指数"></label>
+<label class="num-slider">查看第 <output id="wtSteps"></output> 步<input id="wtCount" type="range" min="0" max="32" value="16" aria-label="查看更新步数"></label>
+<svg id="wtGraph" viewBox="0 0 464 166" role="img" aria-label="横轴为更新次数，纵轴为权重。竖线标出选中的步数"></svg>
+<div class="lp-legend"><span class="wt-d">直接写回</span><span class="wt-m">FP32 主权重</span><span class="wt-c">低精度副本</span></div>
+<div class="num-results" id="wtData" aria-live="polite"></div><div id="wtWhy" class="num-message"></div>
+</div>
+<p>先停在第 8 步，再前进一步。两步中直接写回的权重都是 1，副本却在第 9 步跳到了 0.99609375。要解释这个时间点，需要找到 1 左边的刻度。</p>
+<h3>从 1 往下走，步长为什么会减半</h3>
+<p>回想<a href="#ch02">第二章</a>，规格化二进制浮点数写成 $2^e(1+f/2^m)$。其中 $m$ 是显式小数位数，$f$ 是这些位组成的整数。固定 $e$ 时令 $f$ 增加 1，相邻数的间距是 $2^{e-m}$。BF16 有 7 位显式小数。在 $[1,2)$ 内间距为 $2^{-7}$，而在 $[1/2,1)$ 内间距是 $2^{-8}$。所以</p>
+$$\begin{aligned}
+w_-&=2^{-1}(1+127/128)=1-2^{-8},\\
+w_{\rm mid}&=(w_-+1)/2=1-2^{-9}.
+\end{aligned}$$
+<p>用 $Q$ 表示向最近刻度舍入，距离相同时取保留位末位为 0 的一端。一次更新 $2^{-12}$ 小于半个向下间距 $2^{-9}$，因此 $Q(1-2^{-12})=1$。只要下一步仍从这个 1 开始，无论重复几次都一样。这是一个归纳证明，初值为 1，且更新保持该值。</p>
+<h3>主权重怎样保留上次的零头</h3>
+<p>将直接写回记为 $d_t$，主权重记为 $m_t$，给模型使用的副本记为 $c_t$。在本例的 32 步内，每个精确值都是 $2^{-12}$ 的整数倍，FP32 都能表示，于是</p>
+$$d_{t+1}=Q(d_t-\delta),\qquad m_t=1-t\delta,\qquad c_t=Q(m_t).$$
+<p>解 $t2^{-12}=2^{-9}$ 得 $t=8$。此时恰在中点，1 的小数字段为零，左邻居的小数字段末位为 1，所以选 1。第 9 步越过中点，副本才改变。第 16 步主权重恰好抵达左邻居，此时两者再次重合。</p>
+<aside class="note"><b>先检查保存了什么</b>把低精度权重读进 FP32 做一次减法，随后仍只存 BF16，下一步就没有上次的零头。检查点恢复时也要弄清保存的是主权重还是模型副本。这里固定了每步更新量，实际优化器还会保存动量等状态。</aside>
+</section>
+
+<section id="precision-lab">
+<h2>同样十六位，范围和精度怎么选</h2>
+<p>图像传感器把高亮像素的多帧采样相加，得到 70,000。另一条离线标定流程需要分辨 1 和 1.002。两个任务都想把中间结果压到每项两字节。先猜哪一种 16 位格式能同时完成这两件事。</p>
+<div class="lab lp-lab">
+<div class="over">实验 02　把一个数写进七种格式</div>
+<div class="num-controls"><label>输入<input type="text" id="lpInput" value="1.002" maxlength="40" spellcheck="false"></label><button data-lp="1.002">复位</button></div>
+<div class="num-controls"><button data-lp="70000">高亮 70000</button><button data-lp="1e-8">小梯度</button><button data-lp="65520">溢出中点</button><button data-lp="0.25">四分之一</button></div>
+<div class="scroll"><table><thead><tr><th>格式</th><th>写入后读回</th><th>绝对误差</th><th>结果</th></tr></thead><tbody id="lpCompare"></tbody></table></div>
+<div class="num-message" id="lpNote" aria-live="polite"></div>
+</div>
+<p>本章以 FP64、FP32、FP16 分别指 binary64、binary32、binary16。BF16 指 bfloat16。小格式采用 E4M3FN、E5M2 和 E2M1，表里把 E4M3FN 简写为 E4M3。实验对有限输入直接舍入到目标格式，保留次正规数。FP8 和 FP4 超过范围时饱和到同号最大有限值，其他格式按最近舍入处理上溢。若实际数据先经过 FP32 转换，可能多一次舍入。</p>
+<h3>从位数推导四个边界</h3>
+<p>令 $k$ 是指数位数，$m$ 是显式小数位数，$E$ 是指数域存放的无符号整数，$B$ 是偏置。先看保留全 1 指数给无穷和 NaN 的格式。规格化数的 $E$ 从 1 到 $2^k-2$，真实指数 $e=E-B$。把符号暂时放在一边，便得到</p>
+$$\begin{aligned}
+e_{\min}&=1-B,\qquad e_{\max}=2^k-2-B,\\
+x_{\min,\rm normal}&=2^{e_{\min}},\\
+x_{\min,\rm sub}&=2^{e_{\min}}\cdot2^{-m},\\
+x_{\max}&=2^{e_{\max}}\left(1+\frac{2^m-1}{2^m}\right)
+=2^{e_{\max}}(2-2^{-m}).
+\end{aligned}$$
+<p>第三行来自次正规数。此时指数沿用 $e_{\min}$，隐含的整数位从 1 变成 0，小数域最小的非零整数是 1。最后一行把最大指数和全 1 小数域放在一起。固定区间 $[2^e,2^{e+1})$ 内最近舍入的误差至多是半步，因此对未溢出、处于规格化范围的 $x$，</p>
+$$\frac{|Q(x)-x|}{|x|}\le\frac{2^{e-m}/2}{2^e}=2^{-m-1}=u.$$
+<p>这是第三章用过的单位舍入误差。靠近零时，次正规区的绝对步长保持不变，分母却继续缩小，最后相对误差可能达到 100%。</p>
+<div class="scroll"><table><thead><tr><th>格式</th><th>指数 / 小数位</th><th>偏置</th><th>最小正规正数</th><th>最小正数</th><th>最大有限值</th><th>1 右侧步长</th></tr></thead><tbody>
+<tr><td>FP64</td><td>11 / 52</td><td>1023</td><td>$2^{-1022}$</td><td>$2^{-1074}$</td><td>约 $1.798\times10^{308}$</td><td>$2^{-52}$</td></tr>
+<tr><td>FP32</td><td>8 / 23</td><td>127</td><td>$2^{-126}$</td><td>$2^{-149}$</td><td>约 $3.403\times10^{38}$</td><td>$2^{-23}$</td></tr>
+<tr><td>FP16</td><td>5 / 10</td><td>15</td><td>$2^{-14}$</td><td>$2^{-24}$</td><td>65,504</td><td>$2^{-10}$</td></tr>
+<tr><td>BF16</td><td>8 / 7</td><td>127</td><td>$2^{-126}$</td><td>$2^{-133}$</td><td>约 $3.390\times10^{38}$</td><td>$2^{-7}$</td></tr>
+<tr><td>E4M3FN</td><td>4 / 3</td><td>7</td><td>$2^{-6}$</td><td>$2^{-9}$</td><td>448</td><td>$2^{-3}$</td></tr>
+<tr><td>E5M2</td><td>5 / 2</td><td>15</td><td>$2^{-14}$</td><td>$2^{-16}$</td><td>57,344</td><td>$2^{-2}$</td></tr>
+<tr><td>E2M1</td><td>2 / 1</td><td>1</td><td>$1$</td><td>$1/2$</td><td>6</td><td>$1/2$</td></tr>
+</tbody></table></div>
+<p>最后三行的特殊编码在<a href="#tiny-lab">实验 05</a>拆开验证。BF16 与 FP32 的指数宽度一样，最大有限值和最小正数仍不同。在 1 附近，BF16 的步长是 FP16 的 $2^{10-7}=8$ 倍。于是 1.002 用 FP16 读回 1.001953125，用 BF16 却落到 1。换成 70,000，FP16 上溢，BF16 可以得到有限的 70,144。若高亮峰值和微小差别都重要，可以保留 FP32 累加结果，另行缩放后再选存储格式。</p>
+<h3>65,504 之后何时变成无穷</h3>
+<p>FP16 的最高一档步长为 $2^{15-10}=32$。设想指数还能再增长一档，下一个刻度会是 65,536。两者中点是 65,520。中点时保留位向偶数端进位，指数越界，结果为无穷。试着改成 65,519，仍会舍入为 65,504。程序若在转换前主动截到最大有限值，则会采用另一种边界行为。</p>
+</section>
+
+<section id="loss-lab">
+<h2>梯度缩放能救回哪些数</h2>
+<p>训练目标检测器时，框回归和分类分支的梯度量级可能差得很远。<a href="https://docs.nvidia.com/deeplearning/performance/mixed-precision-training/index.html">NVIDIA 的混合精度训练指南</a>在 Multibox SSD 案例中给出了激活梯度的直方图。这里用两个值重建同类问题，刻意让最小梯度落在 FP16 两个刻度之间。</p>
+<div class="lab lp-lab">
+<div class="over">实验 03　同时盯住最小梯度和最大梯度</div>
+<div class="num-controls"><label>大梯度<select id="lossPeak"><option>256</option><option>8192</option></select></label><button id="lossReset">复位</button></div>
+<label class="num-slider"><span>S = 2<sup><output id="lossPower"></output></sup></span><input id="lossExp" type="range" min="0" max="12" value="0" aria-label="损失缩放指数"></label>
+<small>小梯度为 2<sup>−27</sup>。缩放后转 FP16，再在 FP32 中除回 S。</small>
+<div class="num-results" id="lossData"></div><div class="num-message" id="lossWhy" aria-live="polite"></div>
+</div>
+<h3>为什么先乘后除有用</h3>
+<p>取正的常量 $S$，损失函数从 $L$ 变成 $SL$。按求导的线性性质，$\partial(SL)/\partial w=S\,\partial L/\partial w$。若原梯度为 $g$，理想算术中乘除相消，有限精度下则有两条不同路径。</p>
+$$\widehat g_1=Q_{16}(g),\qquad \widehat g_2=\frac{Q_{16}(Sg)}{S}.$$
+<p>关键在于把乘法移到发生信息损失的写回之前。若先得到 $Q_{16}(g)=0$，再乘多大的有限数也只能得到零。实际训练可从损失端开始放大，让反向传播中的中间梯度也受益。这里单独模拟其中一次存取。</p>
+<h3>把可行缩放范围解出来</h3>
+<p>FP16 最小正数是 $2^{-24}$。零与它的中点为 $2^{-25}$，中点取偶会选零。要让 $g_{\min}=2^{-27}$ 留下非零值，必须严格超过这个中点。取 $S=2^k$，再对大梯度要求舍入后仍有限，得到</p>
+$$\begin{aligned}
+2^{k-27}&gt;2^{-25}&&\Longrightarrow k&gt;2,\\
+256\cdot 2^k&lt;65520&&\Longrightarrow k\le7\quad(k\in\mathbb Z).
+\end{aligned}$$
+<p>所以 $k=3$ 到 7 都可以。把大梯度换成 $8192=2^{13}$，上界变成 $k\le2$，与下界冲突。这时同一个二次幂尺度无法同时保住两端。可考虑让敏感算子在 FP32 中完成，或使用指数范围更大的格式。</p>
+<aside class="note"><b>三个容易混淆的故障</b>小梯度已变零，要往前查最早的低精度存取。梯度正常、参数不动，查主权重。出现非有限值，要定位第一个溢出的算子，并在更新前检查梯度。按原始阈值裁剪梯度时，先把缩放除回去。某些设备会将次正规数清零，例如 <a href="https://docs.cloud.google.com/tpu/docs/bfloat16">Cloud TPU 的 BF16 说明</a>，此时要按目标设备重新判断下界。</aside>
+</section>
+
+<section id="dot-lab">
+<h2>矩阵乘法用了 FP32 累加，为什么仍然算错</h2>
+<p>一个图像边缘检测器用相邻像素之差估计亮度变化。把两点亮度写成列向量，左乘一行权重 $[1,-1]$，就得到矩阵乘法里的一个点积。若原始差别很小，乘法器读入的两个像素可能已经变成同一个数。</p>
+<div class="lab lp-lab">
+<div class="over">实验 04　定位差值第一次消失的位置</div>
+<div class="num-controls"><label>样本<select id="dotCase"><option value="input">相邻像素作差</option><option value="sum">三项残差相加</option></select></label><label>输入<select id="dotFormat"><option>TF32</option><option>FP16</option><option>BF16</option><option>FP32</option></select></label><button id="dotReset">复位</button></div>
+<label class="num-slider"><span>差值为 2<sup>−<output id="dotPower"></output></sup></span><input id="dotExp" type="range" min="6" max="20" value="12" aria-label="点积微小差值的负指数"></label>
+<div class="scroll"><table><thead><tr><th>原始带符号项</th><th>输入转换后</th><th>FP32 累加</th><th id="dotHead"></th></tr></thead><tbody id="dotSteps"></tbody></table></div>
+<div id="dotWhy" class="num-message" aria-live="polite"></div>
+<small>每行加入一项。系数只有 ±1。选择 TF32 时，末列另用 FP16 累加作对照。</small>
+</div>
+<h3>把一次点积拆成三层</h3>
+<p>设 $Q_a,Q_b$ 表示两个乘数各自的输入转换，$Q_c$ 是累加器的舍入。用一次融合乘加作为教学模型，初始化 $s_0=0$，每一步计算</p>
+$$s_{i+1}=Q_c\big(s_i+Q_a(a_i)Q_b(b_i)\big).$$
+<p>最后还可能有一次 $Q_{\rm out}(s_n)$ 写回。<strong>输入格式、累加精度、输出格式</strong>要分别询问。本实验把输出保持在累加器中，不模拟并行归约，也不额外舍入乘积。</p>
+<p>TF32 是某些矩阵运算的计算模式。实验用 FP32 的指数范围、10 位显式小数和最近偶数舍入来近似输入转换。<a href="https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#alternate-floating-point-data-formats">PTX 对 tf32 的定义</a>将内部布局留给实现。这里没有把 TF32 当成可以按 19 位紧密打包的模型文件，也不预测某块 GPU 的逐位结果。</p>
+<h3>两种同为零的结果，修复位置不同</h3>
+<p>取 $h=2^{-12}$。第一组数据要算 $(1+h)-1$。10 位小数在 1 右侧的半步是 $2^{-11}$。因为 $h&lt;2^{-11}$，转换后第一个输入已是 1，所以即使累加完全精确，结果也只能是 0。要保住边缘，可以在高精度下先做差再缩窄，或对这个算子保留 FP32 输入。</p>
+<p>再选“三项残差相加”，顺序为 $1,h,-1$。三个输入各自都能精确表示。FP16 的第一步得到 1，第二步把 $1+h$ 舍回 1，第三步减去 1 得零。用 FP32 累加就得到 $h$。切换样本时，留意表中哪一列最先与纸笔结果不同。</p>
+<p>这也连接了<a href="#conditioning">第三章的条件数</a>。第一组相减的分量相对条件数为 $(2+h)/h=8193$。输入端很小的相对变化就可能吞掉整个结果。对某些归一化和残差路径，只看输入张量的平均舍入误差很难察觉这个问题。</p>
+</section>
+
+<section id="tiny-lab">
+<h2>拆开 FP8 和 FP4 的最后几个编码</h2>
+<p>一个推理服务把缓存中的字节 <code>7E</code> 按 E4M3FN 写出，另一个服务按 E5M2 读入。传输校验完全一致，读出的值却从 448 变成了 NaN。选择另一种格式，观察同一组位的分界线怎样移动。</p>
+<div class="lab lp-lab">
+<div class="over">实验 05　翻转一位，看看特殊值藏在哪里</div>
+<div class="num-controls"><select id="tinyFormat" aria-label="小浮点格式"><option value="E4M3">E4M3FN</option><option>E5M2</option><option>E2M1</option></select><button id="tinyMax">最大有限值</button><button id="tinyMin">最小正数</button><button id="tinyReset">复位</button></div>
+<div id="tinyBits"></div>
+<div id="tinyData" class="num-results" aria-live="polite"></div><div class="num-message" id="tinyWhy"></div>
+<small>左侧为最高位。切换到四位格式只保留低四位。复位回到 0x7E。</small>
+</div>
+<h3>多留一个指数位，能换到什么</h3>
+<p>先看 E5M2。指数偏置 15，指数域 31 留给特殊值，最大正常指数为 $30-15=15$。显式小数两位都置 1，最大有效数为 $1+3/4$，故上限为 $1.75\cdot2^{15}=57344$。十六进制 <code>7E</code> 拆成 <code>0 11111 10</code>，全 1 指数配非零小数，读成 NaN。</p>
+<p>E4M3FN 把同一字节拆成 <code>0 1111 110</code>。指数全 1 仍能表示有限值，只有小数字段也全 1 时才表示 NaN。于是 $E=15,f=6$ 给出 $(1+6/8)2^{15-7}=448$。把最低位翻成 1 便是 NaN。若套用保留整行指数的公式，会漏掉 256 到 448 的七个正刻度。参阅 <a href="https://arxiv.org/pdf/2209.05433">FP8 Formats for Deep Learning 表 1</a>。带 FNUZ 后缀的变体有不同的偏置和特殊值约定，交换数据时应连同精确格式名和尺度传递。</p>
+<h3>把 E2M1 的全部正半轴写完</h3>
+<p>去掉符号位只剩三位，恰好有八种模式。按 <a href="https://www.opencompute.org/documents/ocp-microscaling-formats-mx-v1-0-spec-final-pdf/">OCP MX 1.0 表 5</a>，偏置为 1，所有编码都有限。两个零有不同的符号位。下面先取符号为正。</p>
+<div class="scroll"><table><thead><tr><th>指数域</th><th>有效数乘以</th><th>小数位 0</th><th>小数位 1</th></tr></thead><tbody>
+<tr><td>00</td><td>$2^0$，无隐含 1</td><td>0</td><td>0.5</td></tr>
+<tr><td>01</td><td>$2^0$</td><td>1</td><td>1.5</td></tr>
+<tr><td>10</td><td>$2^1$</td><td>2</td><td>3</td></tr>
+<tr><td>11</td><td>$2^2$</td><td>4</td><td>6</td></tr></tbody></table></div>
+<p>量化时在相邻两格的中点划分归属。0.25 是 0 和 0.5 的中点，选编码 <code>000</code>。5 是 4 和 6 的中点，选编码 <code>110</code> 对应的 4。这里“偶数”说的是<strong>保留编码的末位</strong>。4 和 6 作为普通整数恰好都能被 2 整除，单看读回值无法决定方向。</p>
+</section>
+
+<section id="bfloat-program">
+<h2>亲手写一次 FP32 到 BF16 的舍入</h2>
+<p>一个模型转换工具直接保留 FP32 的高 16 位，转换后的正权重系统性地偏小。高半字确实装着符号、完整指数和七位小数。不过，要决定是否进位，还得读取准备丢弃的低半字。</p>
+<h3>从余数比较推到一条加法</h3>
+<p>用 $U$ 表示原始 32 位无符号位串，写作 $U=2^{16}H+L$，其中 $0\le L&lt;2^{16}$。暂时排除 NaN。高半字 $H$ 是截断候选，下一档为 $H+1$。对负数，编码递增对应绝对值增大，仍可用同一套距离比较。令 $b=H\bmod 2$，进位条件是</p>
+$$c=\begin{cases}
+0&L&lt;32768,\\
+b&L=32768,\\
+1&L&gt;32768.
+\end{cases}$$
+<p>构造一个加数，让它只在需要进位时把低半字推过 65,535。若 $b=0$，第一个要进位的余数为 32,769，所以应加 $65536-32769=32767$。若 $b=1$，中点也应进位，就要多加 1。两种情况合并得到</p>
+$$H+c=\left\lfloor\frac{U+32767+b}{65536}\right\rfloor.$$
+<p>例如 <code>3F80 8000</code> 和 <code>3F81 8000</code> 的低半完全相同。第一个加 <code>7FFF</code>，低半恰好为 <code>FFFF</code>。第二个加 <code>8000</code>，低半变成零并进位，高半成为 <code>3F82</code>。若输入是 <code>7F80 0001</code>，直接截断会把 NaN 变成无穷。程序先识别 NaN，明确把 BF16 小数域最高位置 1，保留一个安静 NaN。</p>
+<div class="codebar"><a href="examples/bfloat.cpp" download>↓ bfloat.cpp</a><button data-copy="bfCpp">复制完整代码</button></div>
+<pre class="source" tabindex="0"><code id="bfCpp">@@EXAMPLE:bfloat.cpp@@</code></pre>
+<p>在项目根目录使用 Windows PowerShell。第三条命令生成单独的汇编文件。</p>
+<pre><code id="bfCmd">zig c++ -std=c++20 -O2 -Wall -Wextra -fno-fast-math -ffp-contract=off examples/bfloat.cpp -o bfloat.exe
+.\bfloat.exe
+zig c++ -std=c++20 -O2 -S -masm=intel examples/bfloat.cpp -o bfloat.s</code></pre>
+<p>在 Windows x64、Intel Core Ultra 9 285H、Zig 0.12.0-dev.1286+cc394431a 上得到以下<a href="results/bfloat.txt">实测结果</a>。先检查八个 FP32 边界位串，再把全部 65,536 个 BF16 编码扩宽并缩回，NaN 按上述安静化规则比较。这个往返检查没有穷举所有 FP32 输入。</p>
+<pre class="terminal"><code id="bfOut">@@RESULT:bfloat.txt@@</code></pre>
+<h3>进位标志怎样替我们传递奇偶性</h3>
+<p>打开 <a href="results/roundhigh.s">round_high 汇编摘录</a>。把第一个样本的 ECX 换成第二个样本，留意 BT 怎样将第 16 位交给 ADC。位号从零开始，恰是高半字的最低位。</p>
+<pre><code id="bfAsm">@@RESULT:roundhigh.s@@</code></pre>
+<p><code>bt</code> 把选中的位写进 CF，<code>adc</code> 把两个操作数和 CF 相加。这里作为输入的 CF 正是 $b$。ADC 产生的新 CF 描述的是整个 32 位加法的进位，而我们要的是从低半到高半的进位，它已经包含在 EAX 中。逻辑右移 16 位即可读回结果。对照<a href="#bf-asm">逐条寄存器变化</a>，区分两种进位。编译器也可能对内联调用选择另一套指令。</p>
+</section>

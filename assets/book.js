@@ -303,4 +303,5 @@ document.querySelector('[data-tool=zig]').click();
 initAssembly();
 initStability();
 initBitOps();
+initPrecision();
 route();

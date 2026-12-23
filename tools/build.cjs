@@ -20,7 +20,7 @@ const source=path=>read(path).split('\n').map(l=>{
   return esc(l).replace(/\b(constexpr|return|static_assert|for|unsigned|template|bool|auto|if|int|void|using|struct|const|int64_t|uint32_t|char|false|true|include)\b/g,'<span class="kw">$1</span>');
 }).join('\n');
 let num=0;
-const body=[['01','01-lab'],['02','02-lab'],['02A'],['02B'],['02C'],['03','03-lab'],['04','04-lab']].map(names=>{
+const body=[['01','01-lab'],['02','02-lab'],['02A'],['02B'],['02C'],['03','03-lab'],['04','04-lab'],['05','05-lab']].map(names=>{
  const id=names[0];
  const content=names.map(name=>read('chapters/'+name+'.html')).join('\n');
  return '<article id="ch'+id+'" data-chapter="'+id+'"'+(id==='01'?'':' hidden')+'>\n'+content+'\n</article>';

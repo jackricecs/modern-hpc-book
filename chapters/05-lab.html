@@ -1,0 +1,172 @@
+<section id="affine-lab">
+<h2>INT4 卷积的边缘为什么多了一圈亮线</h2>
+<p>把一个已量化的图像分块送进卷积核。为了补齐缺失的邻居，代码先把缓冲区清成全零，再复制有效像素。内部结果正常，接近边缘的位置却整体偏亮。问题出在“清零”究竟应该写哪个整数。</p>
+<p>为了手算，只看一个有效像素的窄条。卷积权重为 $[1,1,1]$，窗口是 $[0,1.25,0]$，所以预期输出为 1.25。试着把下面的填充从整数 0 切换到零点编码。</p>
+<div class="lab lp-lab">
+<div class="over">实验 06　修复卷积边界的常量偏差</div>
+<div class="num-controls"><label>存储<select id="intWidth"><option value="4">INT4</option><option value="8">INT8</option></select></label><label>填充<select id="intPad"><option value="bad">写整数 0</option><option value="correct">写零点 z</option></select></label><button id="intReset">复位</button></div>
+<label class="num-slider">零点 z <output id="intZ"></output><input id="intZero" type="range" min="-8" max="7" value="-3" aria-label="量化零点"></label>
+<label class="num-slider">步长 s <output id="intS"></output><input id="intStep" type="range" min="-5" max="0" value="-2" aria-label="量化步长的二进制指数"></label>
+<div id="intData" class="num-results"></div><div class="num-message" id="intWhy" aria-live="polite"></div>
+<small>为方便切换位宽，零点滑块只取两个格式都能表示的整数。</small>
+</div>
+<h3>选一条经过实数零的直线</h3>
+<p>令整数码为 $q$，希望相邻码对应的实数相差 $s&gt;0$，并且整数 $z$ 恰好表示实数 0。设反量化直线为 $D(q)=sq+b$，从 $D(z)=0$ 解得 $b=-sz$。反过来，对给定实数 $x$ 求最近的可用整数。设 $R$ 为中点取偶的最近舍入，本章按 <a href="https://onnx.ai/onnx/operators/onnx__QuantizeLinear.html">ONNX QuantizeLinear</a> 的整数语义，先舍入商再加整数零点。</p>
+$$\begin{aligned}
+q&=\operatorname{clip}\big(R(x/s)+z,\ q_{\min},q_{\max}\big),\\
+\widehat x&=s(q-z).
+\end{aligned}$$
+<p>有符号 $b$ 位整数使用 $[-2^{b-1},2^{b-1}-1]$。在实验的默认值下，$s=1/4,z=-3$，故 $q(1.25)=5-3=2$，而 $D(0)=(0+3)/4=0.75$。两个填充点贡献 1.5，错误输出变成 2.75。换成 $q=z$，两项都严格为零。即使改存 INT8，只要填充值仍错，偏差就还在。</p>
+<h3>怎样从校准区间反求尺度</h3>
+<p>假设样本主要落在 $[a,b]$，先把 0 纳入区间，令 $a'=\min(a,0)$、$b'=\max(b,0)$。希望两端分别对齐最小和最大整数码。两式相减，消去 $z$，再代回第一式。</p>
+$$\begin{aligned}
+a'&=s(q_{\min}-z),\qquad b'=s(q_{\max}-z),\\
+s&=\frac{b'-a'}{q_{\max}-q_{\min}},\qquad
+z^*=q_{\min}-\frac{a'}s.
+\end{aligned}$$
+<p>当区间长度非零，取 $z=\operatorname{clip}(R(z^*),q_{\min},q_{\max})$。整数化后端点可能不再恰好对齐。例如 INT4 的校准区间为 $[-1.25,2.5]$，跨度为 3.75，16 个刻度间只有 15 个间隔，恰好得到 $s=0.25,z=-3$。全零区间可另取 $s=1,z=0$。在没有裁剪时 $|\widehat x-x|\le s/2$，一旦越界，误差可随输入继续增加。</p>
+<p>若一次传感器毛刺把最大值推到 28.75，新的步长变为 $30/15=2$。这时一个 0.75 的微小信号就可能归零。校准时可以把少量峰值截掉以缩小步长，代价是峰值失真。应在独立数据上同时检查峰值误差、普通样本误差和下游任务指标。</p>
+</section>
+
+<section id="integer-dot">
+<h2>整数点积要减掉哪些多算的项</h2>
+<p>考虑一行量化权重和一列量化激活，长度都是 $K$。激活码为 $a_i$，权重码为 $b_i$，各自共用一个尺度和零点。将两边的反量化式直接代入点积，再应用分配律。</p>
+$$\begin{aligned}
+\widehat y&=s_as_b\sum_{i=1}^K(a_i-z_a)(b_i-z_b)\\
+&=s_as_b\left(\sum_i a_ib_i-z_b\sum_i a_i-z_a\sum_i b_i+Kz_az_b\right).
+\end{aligned}$$
+<p>第一项就是整数乘加。若权重在推理前已知，可预先存好 $\sum_i b_i$。再令权重使用对称量化 $z_b=0$，第二项和最后一项同时消失，运行时只需保留原始点积和权重和的修正。若每个块的尺度不同，要在块内应用这个分解，再加各块结果。</p>
+<h3>给卷积算子写一个能发现漏项的测试</h3>
+<p>取上一节的正确填充 $a=[-3,2,-3]$，$z_a=-3,s_a=1/4$，再取 $b=[2,2,2]$，$z_b=0,s_b=1/2$。原始整数点积为 $-8$，权重和为 6。因此</p>
+$$\widehat y=\frac18\big(-8-(-3)\times6\big)=\frac{10}{8}=1.25.$$
+<p>只算整数点积再乘尺度会得到 $-1$。若测试数据碰巧使权重和为零，漏掉修正项也能通过。选取有非零零点、非零权重和的样例才能查出这类错误。</p>
+<h3>累加器到底能放下多少项</h3>
+<p>若两边都是零点为零的完整有符号 INT8，单项绝对值至多为 $128^2=16384$，取两个 −128 就能达到。对任何前缀使用三角不等式，长度 $K$ 满足下式即可保证有符号 INT32 累加器安全。</p>
+$$K\cdot16384\le2^{31}-1\quad\Longrightarrow\quad K\le131071.$$
+<p>再多一项、每项都取正的最大乘积，就会得到 $2^{31}$。如果两边都先减去任意合法零点，差的绝对值可达 255，保守界变成 $\lfloor(2^{31}-1)/255^2\rfloor=33025$。减法前要扩宽。若用展开式分开求和，还要逐项检查每个中间量。某些内核中途使用更窄的部分和，最终结果能放进 INT32 也不能保证中途安全。</p>
+<h3>输入误差怎样传到输出</h3>
+<p>写 $\widehat x_i=x_i+\epsilon_i$，$\widehat w_i=w_i+\eta_i$。先假设反量化和点积计算本身精确。将乘积展开，减去原点积后取绝对值，有</p>
+$$\begin{aligned}
+\widehat y-y&=\sum_i(w_i\epsilon_i+x_i\eta_i+\epsilon_i\eta_i),\\
+|\widehat y-y|&\le\frac{s_x}{2}\sum_i|w_i|+\frac{s_w}{2}\sum_i|x_i|+\frac{Ks_xs_w}{4}.
+\end{aligned}$$
+<p>第二步用到了两边都未裁剪时的半步界。误差被另一侧分量的绝对值加权，所以即便两个通道的量化均方误差相同，它们对模型输出也可能影响不同。后面的模拟器会同时报告整体误差和单项最大偏差。</p>
+</section>
+
+<section id="microscaling">
+<h2>把尺度放进数据块，离群值还会影响谁</h2>
+<p>设一行权重有 64 个数，绝大多数绝对值不超过 1，只有第一个为 32。直接写成 E2M1 时 32 只能留下 6。给整行挂一个尺度 $s=32/6$，最大的数终于能还原。可第一档非零刻度也变成了 $s/2=8/3$，它和零的中点在 $s/4=4/3$。其余 63 个数全部落在零的一侧。</p>
+<h3>分块缩放的共同结构</h3>
+<p>把第 $j$ 个块的绝对值峰值记为 $A_j$，选择一个可存储的正尺度 $s_j$。块中每个数先除以它以便共用 E2M1 的那八个非负刻度，读回时再乘回来。</p>
+$$q_i=Q_{\rm E2M1}(x_i/s_j),\qquad \widehat x_i=s_j q_i,\quad i\in B_j.$$
+<p>因此 $|x_i|\le s_j/4$ 时必然读成零，$|x_i|&gt;6s_j$ 时超出了块的最大表示范围。一个块的峰值会改变同块其他元素能用到的刻度。块越短，影响通常越局部，同时需要更多尺度。</p>
+<h3>MXFP4 的 E8M0 尺度</h3>
+<p><a href="https://www.opencompute.org/documents/ocp-microscaling-formats-mx-v1-0-spec-final-pdf/">OCP MX 1.0 的表 1、表 7 和第 6.3 节</a>给出 32 个 E2M1 元素共享一个 E8M0 尺度的布局和一种转换方法。尺度字节 $E=0,\ldots,254$ 表示 $2^{E-127}$，255 留作 NaN。它没有零编码，本章全零块约定尺度为 1、元素全零。</p>
+<p>先找不超过 $A_j$ 的最大二次幂，再除以 E2M1 能表示的最大二次幂 4。对非零块，未遇到尺度下限时，</p>
+$$e_j=\lfloor\log_2 A_j\rfloor-2,\qquad s_j=2^{e_j},\qquad 4\le A_j/s_j&lt;8.$$
+<p>最后一个不等式来自 $2^h\le A_j&lt;2^{h+1}$ 两边同时除以 $2^{h-2}$。若 $A_j=7.5$，$s_j=1$，峰值超出 6，被饱和到 6。若改取 $2^{\lceil\log_2(A_j/6)\rceil}$，会得到 2，峰值不会超范围，小数值的刻度却粗了一倍。两种尺度规则的取舍不同。程序采用前者，并在极小块处把指数下限设为 −127。</p>
+<h3>NVFP4 的两层尺度</h3>
+<p>参照 <a href="https://docs.nvidia.com/deeplearning/transformer-engine-releases/release-2.13/user-guide/features/low_precision_training/nvfp4/nvfp4.html">Transformer Engine 2.13 的 NVFP4 说明</a>，这里选一维、每 16 个 E2M1 元素共用一个 E4M3 块尺度的情形，整张量另有一个 FP32 尺度。令 $A=\max_j A_j$。把全局峰值安排到块尺度上限 448 和元素上限 6 的乘积处，推得</p>
+$$g=\frac{A}{448\cdot6},\quad b_j=Q_{\rm E4M3}(A_j/(6g)),\quad s_j=g b_j.$$
+<p>若忽略 $b_j$ 的舍入，$s_j$ 恰好等于 $A_j/6$。实际要先把块尺度舍入到 E4M3，归一化时也使用这个舍入后的尺度，否则编码和解码看见的是两套刻度。对样本 $A=32,A_j=1$，理想的 $b_j=14$，可以精确表示。较小的块还可能把 $b_j$ 舍为零，实验在此时直接还原全零块，避免除零。全局峰值为零时取 $g=1$。</p>
+<p>这也解释了两种分块方式的区别。MX 的其他块在本规则下不依赖全局峰值。NV 的块更短，尺度还含有小数位，但当全局峰值改变时，其他块的 E4M3 舍入也可能改变。不能仅依据块长判断哪种方案一定更准确。</p>
+</section>
+
+<section id="micro-lab">
+<h2>篇末工程　低精度数值模拟器</h2>
+<p>假设要压缩一层线性投影的权重，先从其中一行抽 64 个数做可复核的小实验。我们构造八个数循环的基线，再把一个位置替换为大值。先选表内的方案，再点下面的元素编号，查看它实际用到的尺度。你可以改写某个值，制造第二个离群点。</p>
+<div class="lab lp-lab">
+<div class="over">实验 07　同一行数据，八种存储方案</div>
+<label class="num-slider">离群值 <output id="microA"></output><input id="microPeak" type="range" min="0" max="12" value="5" aria-label="离群值的二进制指数"></label>
+<label class="num-slider">放在下标 <output id="microI"></output><input id="microPos" type="range" min="0" max="63" value="0" aria-label="离群值位置"></label>
+<div class="num-controls"><button id="microSave">导出逐项 CSV</button><button id="microReset">复位</button></div>
+<small id="microEdit"></small>
+<div class="scroll" tabindex="0"><table><thead><tr><th>选择方案</th><th>字节</th><th>归零数</th><th>RMSE</th><th aria-label="最大绝对误差">最大误差</th></tr></thead><tbody id="microTable"></tbody></table></div>
+<div class="bar"><span id="microLabel"></span><small>下标 0 至 63</small></div>
+<div id="microCells"></div>
+<div class="lp-legend"><span style="color:var(--soft)">精确</span><span style="color:var(--accent)">有偏差</span><span style="color:var(--rust)">归零</span><span style="color:#ad4828">溢出</span></div>
+<small>粗左边框标出块首。高对比度实心格为当前选中项。窄屏表格显示四位有效数字，选中后可在下方查看更精确的误差。</small>
+<div class="num-controls"><label>元素 <output id="microIndex"></output><input id="microValue" maxlength="28" aria-label="所选元素的原始值" type="text"></label><button id="microApply">应用改值</button></div>
+<small id="microWarning" role="alert"></small>
+<div class="num-results" id="microRead"></div><div class="num-message" id="microWhy" aria-live="polite"></div>
+</div>
+<h3>实验记录怎么读</h3>
+<p>每个输入先存为 FP32。FP16、E4M3、E5M2 和 E2M1 四行直接转换，不附带尺度。FP4 / 64 按整行峰值除以 6，INT4 / 32 用每块峰值除以 7、对称码 $-7$ 到 7，两者的尺度都存成 FP32。MXFP4 与 NVFP4 采用上一节的规则。NVFP4 的全局尺度先舍入为 FP32，其余尺度运算与反量化用浏览器的 binary64 计算。这样能隔离表示误差，未模拟设备上的指令顺序、随机舍入或矩阵布局。</p>
+<p>记 $e_i=\widehat x_i-x_i$。归零数只计原本非零、读回为零的元素。最大绝对误差 $\max_i|e_i|$ 可暴露单个峰值失真。均方根误差先平方消掉正负号，平均后开方，让单位回到原来的量纲。</p>
+$$\operatorname{RMSE}=\sqrt{\frac1N\sum_{i=0}^{N-1}e_i^2}.$$
+<p>表中出现无穷说明至少一个值溢出。导出的 CSV 共 512 条数据，按格式和下标逐项给出原值、实际尺度、归一化值、量化值、还原值及有符号误差。所有计算和导出都在本地完成。</p>
+<h3>第一轮　手算出 0.46770717</h3>
+<p>按复位，选 MXFP4。循环样本是 $[-1,-0.75,-0.5,-0.25,0.25,0.5,0.75,1]$。第一块的首项被替换成 32。于是 $s_0=2^{5-2}=8$，峰值恰好写成 $4\times8$，其余 31 项的绝对值至多为 1，全都不超过零的舍入边界 $8/4=2$。第二块的峰值是 1，$s_1=1/4$，每个数除以尺度后都在 $\{\pm1,\pm2,\pm3,\pm4\}$ 中，恰好能表示。</p>
+<p>一轮八个基线数的平方和为 $2(1+9/16+1/4+1/16)=3.75$。第一块有四轮，去掉被替换的 $-1$，得到总平方误差 $4\times3.75-1=14$。所以</p>
+$$\operatorname{RMSE}=\sqrt{14/64}=\sqrt{14}/8\approx0.46770717.$$
+<p>再切到 NVFP4。含有峰值的第一组只有 16 项，另 15 个小数归零。余下三组的尺度接近 $1/6$，一些原来能精确表示的分量也出现了偏差。比较表格时，要把归零数和误差列一起读。</p>
+<h3>第二轮　只改变相邻关系</h3>
+<p>复位后点下标 8，把它改成 32。记下 MXFP4 结果。再次复位，改下标 40 为 32。这两处原值都是 −1，两次实验拥有完全相同的数值集合。第一次两个峰值挤在同一块，归零数为 30。第二次每块都有一个峰值，归零数变成 62。这个对照可以帮助排查矩阵转置后重新分组导致的精度变化。工程上若要重新排列输入通道，还必须同步排列另一侧权重，才能保持原始点积不变。</p>
+<h3>第三轮　把尺度的空间也记到账上</h3>
+<p>若每个元素占 $p$ 位，每 $B$ 项保存一个 $h$ 位尺度，整张量另有 $G$ 位元数据，完整块条件下平均位数为</p>
+$$\frac{Np+(N/B)h+G}{N}=p+\frac hB+\frac GN.$$
+<p>64 项的 MXFP4 占 $32+2=34$ 字节。NVFP4 占 $32+4+4=40$ 字节，这里把 64 项当作完整小张量，单独承担一个 FP32 尺度。张量很大时全局尺度开销趋近于零，两个方案分别趋近每项 4.25 和 4.5 位。表格只算有效载荷及指定的尺度，实际还可能要为对齐、尾块填充和布局转换留空间。</p>
+</section>
+
+<section id="mx-program">
+<h2>用 C++ 把三十二个权重装进十七字节</h2>
+<p>把模拟器的默认 MXFP4 行搬到原生程序。接口约定输入是 32 个有限 FP32，先找峰值，再做逐项编码。为了让每一位都可检查，程序采用查表比较中点的参考实现。每个块先放一个指数，随后每字节低四位存偶数下标、高四位存奇数下标。这里选用便于核对的字节顺序，真实内核可能把尺度另存为一个数组。</p>
+<div class="codebar"><a href="examples/mxblock.cpp" download>↓ mxblock.cpp</a><button data-copy="mxCpp">复制完整代码</button></div>
+<pre class="source" tabindex="0"><code id="mxCpp">@@EXAMPLE:mxblock.cpp@@</code></pre>
+<p>用与第 6 节相同的 Windows 工具链运行。</p>
+<pre><code id="mxCmd">zig c++ -std=c++20 -O2 -Wall -Wextra -fno-fast-math -ffp-contract=off examples/mxblock.cpp -o mxblock.exe
+.\mxblock.exe</code></pre>
+<p>若用支持 C++20 的 GCC，可在 Linux 项目根目录分别执行下面两组命令。</p>
+<pre><code id="lpGcc">g++ -std=c++20 -O2 -Wall -Wextra -fno-fast-math -ffp-contract=off examples/bfloat.cpp -o bfloat
+./bfloat
+g++ -std=c++20 -O2 -Wall -Wextra -fno-fast-math -ffp-contract=off examples/mxblock.cpp -o mxblock
+./mxblock</code></pre>
+<p>下面是 <a href="results/mxblock.txt">Windows 原生程序的实测记录</a>。对照实验 07 时先复位，确认两个峰值分别为 32 和 1。</p>
+<pre class="terminal"><code id="mxOut">@@RESULT:mxblock.txt@@</code></pre>
+<h3>第一个字节为什么是 86</h3>
+<p>第一块的指数为 $3$，加偏置得 130。第 0 项归一化后是 4，代码为 <code>0110</code>。第 1 项为 $-0.75/8=-0.09375$，最近刻度为负零，代码为 <code>1000</code>。拼成 <code>1000 0110</code>，十六进制就是 86。第二块指数为 $-2$，加偏置得 125。前两项归一化后为 −4 和 −3，对应低半 E、高半 D，故首字节为 DE。</p>
+<h3>缩放后的点积在哪里乘回尺度</h3>
+<p>如果两个向量在相同边界分块，每块分别用 $s_j,t_j$ 还原，先在块内提取公共因子：</p>
+$$\sum_j\sum_{i\in B_j}(s_j q_i)(t_j r_i)=\sum_j(s_jt_j)\left(\sum_{i\in B_j}q_ir_i\right).$$
+<p>所以块内可以先处理小格式，随后用本块的尺度乘积恢复量级。假设两块内部点积分别为 2、−2，尺度乘积分别为 8、1，正确结果为 $16-2=14$。若跨块先把两个内部点积相加，结果已经是零，最后再乘什么也恢复不了。两侧块边界不一致时，应先按所有边界切成尺度恒定的小段。</p>
+</section>
+
+<section id="precision-budget">
+<h2>长上下文服务到底能省多少显存</h2>
+<p>一个推理服务保存每层历史 token 的键和值，供后续注意力使用。考虑一套具体配置，32 层、每层 8 个键值头、每头 128 维，单请求历史长度 32,768。只算历史键值缓存，不包括模型权重和临时工作区。每层的每个位置都要保存一份 K 和一份 V，所以元素数为</p>
+$$N=2\times32\times8\times128\times32768=2^{31}.$$
+<p>按每头最后一维分块，128 同时能被 16 和 32 整除。下面是一份容量预算，假设 K 和 V 各层分别保存，并允许使用指定布局。1 GiB 等于 $2^{30}$ 字节。</p>
+<div class="scroll"><table><thead><tr><th>候选布局</th><th>元素字节</th><th>尺度字节</th><th>合计</th></tr></thead><tbody>
+<tr><td>BF16</td><td>$2^{32}$</td><td>0</td><td>4 GiB</td></tr>
+<tr><td>原始 FP8</td><td>$2^{31}$</td><td>0</td><td>2 GiB</td></tr>
+<tr><td>MXFP4</td><td>$2^{30}$</td><td>$2^{26}$</td><td>1.0625 GiB</td></tr>
+<tr><td>NVFP4 式一维分块</td><td>$2^{30}$</td><td>$2^{27}+64\times4$</td><td>1.125 GiB 加 256 B</td></tr>
+</tbody></table></div>
+<p>最后一行假定有 64 个独立张量，分别持有全局尺度。若按页或按头独立选全局尺度，元数据也随之改变。生成过程中，新 token 若超过历史峰值，动态更新全局尺度会改变历史编码的解释。可以冻结校准尺度、按页分别保存，或重新量化旧数据。三者分别要检查越界、元数据和重写开销。</p>
+<h3>上线前做三次独立验证</h3>
+<p>先固定同一段历史，保留高精度查询向量，对比解码后的键产生的分数变化。再固定分数，只替换值缓存，比较输出向量偏差。最后把两者一起换掉，在真实长度分布下测任务质量、峰值显存、首个 token 延迟与后续吞吐。某个框架是否支持这种缓存布局、内核是否需要先完整解压，都必须在目标环境验证。上述数字是容量推算。</p>
+<h3>回到工业源码看一次舍入</h3>
+<p>打开 <a href="https://github.com/pytorch/pytorch/blob/v2.5.1/c10/util/BFloat16.h#L61-L80">PyTorch v2.5.1 的 BFloat16.h</a>，找到 <code>round_to_nearest_even</code>。顺着 NaN 分支和 <code>rounding_bias</code> 读下去，把其中的高半最低位、常数偏移、最终右移对应到<a href="#bf-round">本章的四行函数</a>。再看 <a href="https://github.com/pytorch/pytorch/blob/v2.5.1/c10/util/BFloat16-inl.h">BFloat16-inl.h</a> 的转换构造函数，检查自己的编译目标会走哪个条件分支。直接在 CPU 上验证一个辅助函数，不能替代对实际计算后端的测试。</p>
+</section>
+
+<section id="precision-practice">
+<h2>习题、解答与延伸阅读</h2>
+<details><summary>01 · 推导　同样从 1 开始，向上和向下的更新阈值相等吗？</summary><p>BF16 在 1 上侧的半步是 $2^{-8}$，下侧是 $2^{-9}$。两个中点都选 1。若每次更新量为 $2^{-12}$，主权重向上累积到第 17 步，副本才第一次改变。向下只需第 9 步。</p></details>
+<details><summary>02 · 排错　训练时缩放指数已经是 7，为什么大梯度仍然溢出？</summary><p>有限范围取决于这批数据。若最大梯度是 512，$512\times128=65536$，超过 FP16 的舍入上溢边界。对实验中的小梯度取 $k=3$ 至 6 可行。若梯度在到达检查点前就已溢出，也要检查更早的算子。</p></details>
+<details><summary>03 · 编码　为什么 FP32 的最小正数转成 BF16 后为零？</summary><p>最小 BF16 正数是 $2^{-133}$，中点 $2^{-134}$ 仍舍到零。FP32 的 $2^{-149}$ 比它小得多。对应的位串为 00000001，低半加 7FFF 后仍没有向高半进位。</p></details>
+<details><summary>04 · 手算　依次用 E4M3FN 和 E5M2 解释字节 0x7C。</summary><p>前者拆成 0、1111、100，得到 $(1+4/8)2^8=384$。后者拆成 0、11111、00，表示正无穷。用<a href="#tiny-lab">实验 05</a>把 7E 的第 1 位清零，再切换格式。</p></details>
+<details><summary>05 · 陷阱　把整数零点加进舍入符号里面会怎样？</summary><p>取 $x/s=0.5,z=1$，先取偶再加得 $0+1=1$，先加再取偶却有 $R(1.5)=2$。两种结果都与未舍入值相距半步。需要逐码复现时必须核对约定。</p></details>
+<details><summary>06 · 设计　64 个数压成两个 MXFP4 块，若只有第 64 个数很大怎么办？</summary><p>先在<a href="#micro-lab">模拟器</a>中把位置从 0 改成 63。两处原值的绝对值都是 1，替换后仍有 31 个非零项被舍成零，总平方误差仍为 14，但受影响的变成后 32 项。检查后一块是否对应更敏感的特征通道。</p></details>
+<details><summary>07 · 验算　MXFP4 的峰值恰好从 7.99 变成 8，会发生什么？</summary><p>峰值为 7.99 时尺度为 1，峰值饱和到 6。峰值为 8 时尺度跳到 2，峰值可以精确表示。与此同时原来能保留的 0.5 变成零和 1 的中点，舍入为零。峰值变准与小项失真可以同时发生。</p></details>
+<details><summary>08 · 估算　若 33 个元素必须按完整的 MXFP4 块分配呢？</summary><p>需要两个块，仍占 34 字节，平均每个有效元素约 $272/33=8.24$ 位。若每行都独立对齐到完整块，原始 FP8 的 33 字节反而更小。比较布局时要写清允许在哪一维拼接。</p></details>
+<details><summary>09 · 研究　怎样比较两个误差相近的量化方案？</summary><p>在同一批校准样本上选尺度，另留一批独立输入。固定矩阵、输入顺序和参考精度，记录每层输出误差、最大异常、归零数和下游任务分数。再分别计时转换、计算、还原以及端到端请求，记录设备、版本、预热、重复次数与延迟分位数。不要把模拟器运行时间当作 GPU 性能。</p></details>
+<ul class="refs">
+<li><a href="https://docs.nvidia.com/deeplearning/performance/mixed-precision-training/index.html">混合精度训练指南</a>　从梯度直方图找出适合放大的区间，分别标出主权重和损失缩放的作用点。</li>
+<li><a href="https://arxiv.org/pdf/2209.05433">FP8 Formats for Deep Learning</a>　按表 1 重建 7E 和 7F 的解释，检查哪一种格式保留无穷。</li>
+<li><a href="https://www.opencompute.org/documents/ocp-microscaling-formats-mx-v1-0-spec-final-pdf/">OCP Microscaling Formats 1.0</a>　将第 6.3 节与本章的 pack 逐步对应，区分格式定义和尺度选择策略。</li>
+<li><a href="https://docs.nvidia.com/cudnn/latest/operations/BlockScaling/nvfp4_qdq">cuDNN 的 NVFP4 量化与反量化</a>　读标准路径中的中间精度和尺度顺序，找出与本章教学模型的差别。</li>
+</ul>
+<aside class="note"><b>从第一篇走向第二篇</b>我们已经用进位来判断溢出、构建位图、决定浮点舍入。下一章把进位拆回逻辑门，看看 64 位加法器怎样避免让最高位等完前面所有位。</aside>
+</section>
+<a class="code-end" href="#code05"><b>本章附录 · 代码逐行解读</b><span>BF16 舍入、汇编与 MXFP4 打包 →</span></a>
+<footer><a href="#ch04">← 04　位运算与高性能整数算法</a><a href="#ch05">↑ 返回章首</a><button data-open="06">第 06 章提纲　数字电路与算术逻辑单元 →</button></footer>

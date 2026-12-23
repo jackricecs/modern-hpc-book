@@ -59,7 +59,7 @@
   check(!$('ch02').hidden&&$('ch01').hidden,'cross chapter search');
   await navigate(()=>click('read-floatSource'));
   check(!$('code02').hidden&&$('ch02').hidden&&$('codeToc').textContent.includes('round_shift'),'chapter appendix');
-  for(const id of ['source','checked','floatSource','channelsAsm','channelsCpp','lfAsm','lfCpp','prefixAsm','cutCpp','stabilityCpp','kahanAsm','telemetryCpp','bitmapCpp','logidsCpp','nextAsm','bucketAsm']){
+  for(const id of ['source','checked','floatSource','channelsAsm','channelsCpp','lfAsm','lfCpp','prefixAsm','cutCpp','stabilityCpp','kahanAsm','telemetryCpp','bitmapCpp','logidsCpp','nextAsm','bucketAsm','bfCpp','bfAsm','mxCpp']){
     const lines=$(id).textContent.split('\n');
     check(all('[data-block="'+id+'"] .pair').length===lines.filter(l=>l.trim()).length,id+' coverage');
     lines.forEach((line,i)=>{
@@ -160,6 +160,33 @@
   await navigate(()=>jump('bucket-asm'));
   await navigate(()=>$('code04').querySelector('.origin').click());
   check(!$('ch04').hidden&&location.hash==='#block-bucketAsm','bucket return');
+  await navigate(()=>document.querySelector('#tree [data-open="05"]').click());
+  check(!$('ch05').hidden&&$('toc').textContent.includes('5.13'),'chapter 5');
+  check(getComputedStyle($('ch05')).getPropertyValue('--chapter').includes('5.'),'chapter 5 numbering');
+  check(document.documentElement.scrollWidth<=innerWidth+1,'precision overflow');
+  check($('wtData').textContent.includes('0.99609375'),'master copy');
+  document.querySelector('[data-lp="70000"]').click();
+  check($('lpCompare').textContent.includes('70144'),'BF16 range');
+  document.querySelector('[data-lp="1.002"]').click();
+  $('lossExp').value=3;$('lossExp').oninput();
+  check($('lossWhy').textContent.includes('已保留'),'scale gradient');
+  click('lossReset');
+  $('dotCase').value='sum';$('dotCase').onchange();
+  check($('dotWhy').textContent.includes('小项被舍掉'),'accumulation rounding');
+  click('dotReset');click('tiny0');
+  check($('tinyData').textContent.includes('NaN'),'E4M3 special');
+  click('tinyReset');$('intPad').value='correct';$('intPad').onchange();
+  check($('intData').lastChild.querySelector('b').textContent==='1.25','affine padding');
+  click('intReset');
+  check($('microTable').textContent.includes('0.467707173'),'MXFP4 result');
+  $('microCells').children[40].click();$('microValue').value=32;click('microApply');
+  check($('microTable').children[6].children[2].textContent==='62','two outliers');
+  click('microReset');
+  await navigate(()=>click('read-mxCpp'));
+  check(!$('code05').hidden&&location.hash==='#mx-encode','precision appendix');
+  await navigate(()=>jump('bf-asm'));
+  await navigate(()=>$('code05').querySelector('.origin').click());
+  check(!$('ch05').hidden&&location.hash==='#block-bfAsm','rounding return');
   await navigate(()=>jump('top'));
   document.title='TEST_PASS';
   if(previewLab){for(let i=0;i<4;i++)click('step');$('lab').scrollIntoView()}

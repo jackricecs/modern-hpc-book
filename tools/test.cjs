@@ -96,6 +96,50 @@ assert.deepEqual(Array.from(bitops.readIds(payload,4,true).rows,r=>r.id),[100000
 for(const [buf,n] of [[[128],1],[[128,0],1],[[255,255,255,255,16],1],[[255,255,255,255,15,1],2],[payload.slice(0,-1),4]]){
  assert(bitops.readIds(buf,n,true).error);
 }
+const lp=vm.runInNewContext(read('assets/precision.js')+'\n({lpRound,lpDecode,lpWeights,lpAffine,lpDot,lpSimulation,lpModes,lpSample})');
+const Q=lp.lpRound;
+for(const [f,total,special] of [['E2M1',16,0],['E4M3',256,2],['E5M2',256,8]]){
+ let missing=0;
+ for(let code=0;code<total;code++){
+   const v=lp.lpDecode(code,f).value;
+   if(!Number.isFinite(v)){missing++;continue}
+   assert.equal(Q(v,f),v);
+   if(code>=total/2)continue;
+   const next=lp.lpDecode(code+1,f).value;
+   if(Number.isFinite(next)&&next>v)assert.equal(Q((v+next)/2,f),code%2?next:v);
+ }
+ assert.equal(missing,special);
+}
+for(let h=0;h<65536;h++){
+ view.setUint32(0,h*65536);
+ const x=view.getFloat32(0);
+ assert.equal(Q(x,'BF16'),x);
+ if(!Number.isFinite(x))continue;
+ for(const l of [0x7fff,0x8000,0x8001]){
+   view.setUint32(0,h*65536+l);
+   const a=view.getFloat32(0);
+   view.setUint32(0,(h+Number(l>32768||(l===32768&&h%2===1)))*65536);
+   assert.equal(Q(a,'BF16'),view.getFloat32(0));
+ }
+}
+for(const [x,y] of [[65519,65504],[65520,Infinity],[2**-25,0],[2**-24,2**-24],[-(2**-25),-0]])assert.equal(Q(x,'FP16'),y);
+assert.equal(lp.lpWeights('BF16',12,16).findIndex(r=>r.c!==1),9);
+assert.equal(lp.lpDot('input','TF32',12).at(-1).wide,0);
+assert.equal(lp.lpDot('sum','TF32',12).at(-1).wide,2**-12);
+assert.equal(lp.lpAffine(1.25,4,-3,.25).q,2);
+assert.equal(lp.lpAffine(.125,4,1,.25).q,1);
+const sim=(xs,i)=>lp.lpSimulation(xs,lp.lpModes[i]);
+const initial=lp.lpSample();
+for(const [i,lost,bytes] of [[0,0,128],[1,0,64],[2,0,64],[3,16,32],[4,63,36],[5,31,40],[6,31,34],[7,15,40]]){
+ const s=sim(initial,i);
+ assert.equal(s.lost,lost);assert.equal(s.bytes,bytes);
+ assert.equal(sim(Array(64).fill(0),i).rmse,0);
+}
+assert.equal(sim(initial,6).rmse,Math.sqrt(14/64));
+for(const [i,want] of [[8,30],[40,62]]){
+ const x=initial.slice();x[i]=32;
+ assert.equal(sim(x,6).lost,want);
+}
 const html=read('index.html');
 const {pixelFrames,scanFrames,stackFrames}=vm.runInNewContext(
   read('assets/assembly.js')+'\n({pixelFrames,scanFrames,stackFrames})');
@@ -119,5 +163,5 @@ for(const [,link] of html.matchAll(/(?:src|href)="([^"]+)"/g)){
  if(link.startsWith('#'))assert(html.includes('id="'+link.slice(1)+'"'),link);
  else if(!link.startsWith('https:'))assert(fs.existsSync(link),link);
 }
-console.log('PASS integer arithmetic, binary32, assembly traces, stability experiments, bit algorithms, links and anchors');
+console.log('PASS integer arithmetic, binary32, assembly traces, stability experiments, bit algorithms, low precision, links and anchors');
 if(process.argv.includes('--browser'))fs.writeFileSync('test-reader.html',html.replace('</body>','<script src="tests/reader.js"></script></body>'));

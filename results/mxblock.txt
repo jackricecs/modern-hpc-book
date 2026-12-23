@@ -1,0 +1,4 @@
+block=0 E=130 byte0=86 lost=31
+block=1 E=125 byte0=DE lost=0
+bytes=34 rmse=0.46770717
+PASS

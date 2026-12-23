@@ -13,12 +13,13 @@
 | [02C 汇编调用](index.html#ch02C) | 追踪调用栈，在本地导出截止到最后一个 LF 的日志副本 |
 | [03 数值误差与稳定性](index.html#ch03) | 重排归约树、比较路程差、单步追踪 Kahan、分析方差、[一亿项求和](index.html#many-lab) |
 | [04 位运算与高性能整数算法](index.html#ch04) | 位图调度、归约进位、SWAR 计数、RGB565、常数除法、[日志压缩](index.html#varint-lab) |
+| [05 低精度数值格式](index.html#ch05) | 主权重、格式比较、损失缩放、点积、FP8 与 FP4 编码、整数零点、[篇末工程 · 低精度模拟器](index.html#micro-lab) |
 
 只想阅读，下载 `modern-hpc-book.html` 后双击打开。需要编译实验，下载完整 ZIP 并解压，双击其中的 [index.html](index.html)。两种方式都无需服务、网络或 Node。用 Ctrl+K 搜索正文与代码。字号、主题与分章阅读位置使用浏览器本地存储，禁用存储或更改路径可能无法续读。
 
-已开放的七章均有代码附录。点击代码块旁的「逐行解读」，或从章首进入。可按函数跳转、点击行号定位、切换「只看代码」，也可用「回到原文」对照完整程序。Ctrl+K 同时搜索解读。
+已开放的八章均有代码附录。点击代码块旁的「逐行解读」，或从章首进入。可按函数跳转、点击行号定位、切换「只看代码」，也可用「回到原文」对照完整程序。Ctrl+K 同时搜索解读。
 
-第五章起和数学附录目前提供提纲。参阅 [全书大纲](docs/OUTLINE.md) 和 [编写指南](docs/GUIDE.md)。
+第六章起和数学附录目前提供提纲。参阅 [全书大纲](docs/OUTLINE.md) 和 [编写指南](docs/GUIDE.md)。
 
 ## 第一篇的汇编实战
 
@@ -80,6 +81,17 @@ Linux 可将 zig c++ 换成 g++，运行 ./float32.exe。MSVC 使用 /std:c++20 
     .\bitmap.exe
     zig c++ -std=c++20 -O2 -Wall -Wextra examples/logids.cpp -o logids.exe
     .\logids.exe
+
+## 第五章与第一篇工程
+
+[bfloat.cpp](examples/bfloat.cpp) 验证 BF16 中点舍入和主权重更新。[mxblock.cpp](examples/mxblock.cpp) 将两个 32 元素块打包为 34 字节。与第三章同一台 Windows x64 主机和 Zig 工具链。见 [BF16 记录](results/bfloat.txt)、[舍入汇编](results/roundhigh.s)、[MXFP4 记录](results/mxblock.txt)及[逐行解读](index.html#code05)。
+
+    zig c++ -std=c++20 -O2 -Wall -Wextra -fno-fast-math -ffp-contract=off examples/bfloat.cpp -o bfloat.exe
+    .\bfloat.exe
+    zig c++ -std=c++20 -O2 -Wall -Wextra -fno-fast-math -ffp-contract=off examples/mxblock.cpp -o mxblock.exe
+    .\mxblock.exe
+
+[低精度模拟器](index.html#micro-lab) 以 64 个输入对照缩放、误差与数据大小，支持导出 CSV。格式与运算采用章内说明的软件模型，未测量 GPU 性能。
 
 ## 编辑与验证
 
