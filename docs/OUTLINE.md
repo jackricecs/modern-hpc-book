@@ -1,9 +1,13 @@
 # 现代高性能计算的数学与底层实现
 The Mathematics and Low-Level Implementation of Modern High-Performance Computing
 
-从单条 CPU 指令到大语言模型推理引擎。全书按 12 篇、60 个主章、3 个汇编实战章和 6 份数学附录规划。第一篇正文、02A 至 02C 和篇末工程已开放。章节后的条目为核心知识点，★ 标出篇末工程。
+怎样让语言模型用更少的内存、更短的时间算出下一个词，同时把误差控制在允许的范围内？从给一个词打分的点积出发，逐步把计算扩展到矩阵乘法和推理引擎。先用参考答案判断结果是否可接受，再在同一台机器上比较耗时和内存占用。
+
+全书规划 12 篇、60 个主章、3 个汇编实战章和 6 份数学附录。第一篇正文、02A 至 02C 和篇末工程已开放，第 6 章起为提纲。每篇从一个问题出发，★ 标出篇末工程。
 
 ## 01 数字的数学本质与计算机表示
+问题　乘积都装得下，和却可能越界。输入和累加器各该用多少位？
+
 01 从数学整数到机器整数｜位置计数法、进制转换、剩余类环、补码、整数提升、溢出与未定义行为、全加器、32 位逐位进位
 02 浮点数与 IEEE 754｜实数离散化、规格化与次正规数、ULP、Machine Epsilon、NaN、Infinity、负零、舍入、FMA、浮点编解码器
 02A 汇编入门：修正图像偏色｜x86-64、Intel 语法、寄存器、寻址、RGBA 与 BGRA、读写内存、PCM16、符号扩展
@@ -15,6 +19,8 @@ The Mathematics and Low-Level Implementation of Modern High-Performance Computin
 ★ 低精度数值模拟器，比较格式与分块缩放造成的量化误差。
 
 ## 02 CPU 是如何真正执行程序的
+问题　前一次加法还没算完，CPU 能先算下一项乘积吗？
+
 06 数字电路与算术逻辑单元｜组合逻辑与时序逻辑、全加器、超前进位、Wallace Tree、Booth 乘法、ALU 与寄存器文件
 07 指令集体系结构 ISA｜x86-64、AArch64、RISC-V、指令编码、寄存器、寻址模式、调用约定 ABI 与栈帧
 08 指令流水线｜五级流水线、结构冒险、数据冒险、控制冒险、Forwarding、Stall、CPI、IPC 和执行时间
@@ -23,6 +29,8 @@ The Mathematics and Low-Level Implementation of Modern High-Performance Computin
 ★ 实现简化的乱序执行 CPU 模拟器，按时钟周期展示流水线。
 
 ## 03 内存系统与性能的物理极限
+问题　算同样多次乘加，为什么换个读数据的顺序就可能快很多？
+
 11 存储器层次结构｜SRAM、DRAM、Cache Line、L1/L2/L3、内存控制器、DDR、HBM、延迟和带宽
 12 Cache 的数学模型｜直接映射、组相联、全相联、组索引、LRU、冲突未命中、重用距离
 13 虚拟内存与 TLB｜地址翻译、多级页表、TLB、Page Walk、Huge Pages、内存映射文件
@@ -31,6 +39,8 @@ The Mathematics and Low-Level Implementation of Modern High-Performance Computin
 ★ 实现 Cache 模拟器和 Roofline 分析工具，实验验证性能上界。
 
 ## 04 现代 C++ 与编译器原理
+问题　从 C++ 循环到机器指令，编译器能自动完成哪些优化，哪些改写会改变答案？
+
 16 C++ 对象的底层内存模型｜对象表示、对齐与填充、严格别名、生命周期、Placement New、std::bit_cast、未定义行为
 17 模板元编程｜实例化、特化与偏特化、SFINAE、Type Traits、变参模板、Concepts、CRTP、Tag Dispatch
 18 编译期计算｜constexpr、consteval、if constexpr、编译期递归、类型级计算、编译期查找表、C++26 进展
@@ -39,6 +49,8 @@ The Mathematics and Low-Level Implementation of Modern High-Performance Computin
 ★ 编写小型算术表达式编译器，实现常量折叠、优化与机器代码生成。
 
 ## 05 SIMD 向量化编程
+问题　一条指令同时处理多个数时，如何合并部分和，又不漏掉末尾几项？
+
 21 SIMD 的数学模型｜标量与向量、数据并行、向量空间、Hadamard 积、置换矩阵、掩码与选择、归约
 22 x86 SSE、AVX、AVX2、AVX-512｜XMM/YMM/ZMM、Intrinsics、加载与存储、整数与浮点、FMA、饱和算术、掩码寄存器、AVX10
 23 高级 SIMD 数据重排｜Shuffle、Permute、Unpack、Blend、Gather、Scatter、水平归约、类型扩展与压缩、跨通道操作
@@ -47,6 +59,8 @@ The Mathematics and Low-Level Implementation of Modern High-Performance Computin
 ★ 实现 Mini Highway，覆盖标量、AVX2 与可扩展的多架构后端。
 
 ## 06 高性能算法与数值计算
+问题　求和、查找和排序怎样减少相互等待的步骤，同时保留所需精度？
+
 26 高性能数学函数实现｜Taylor、Chebyshev、Minimax、Remez、Horner 与 Estrin、区间缩减、exp、log、sin、cos
 27 向量归约与前缀和｜并行归约、Prefix Sum、Scan、Blelloch、Work 与 Span、数值稳定性
 28 高性能排序与搜索｜排序网络、Bitonic Sort、SIMD 排序、基数排序、无分支二分、Eytzinger 布局
@@ -55,6 +69,8 @@ The Mathematics and Low-Level Implementation of Modern High-Performance Computin
 ★ 实现简化的 SIMD JSON 解析器和向量数学函数库。
 
 ## 07 多核并行与并发编程
+问题　把工作分给更多核心，为什么有时反而更慢？怎样分工和合并结果？
+
 31 并行计算的数学基础｜Amdahl、Gustafson、Work-Span、并行效率、Brent 定理
 32 CPU 内存一致性｜Cache Coherence、MESI、MOESI、Store Buffer、内存顺序、屏障、伪共享
 33 C++ 原子操作与内存模型｜Happens-before、Acquire、Release、顺序一致、CAS、ABA、Lock-free 与 Wait-free
@@ -63,6 +79,8 @@ The Mathematics and Low-Level Implementation of Modern High-Performance Computin
 ★ 编写支持任务窃取的并行运行时。
 
 ## 08 高性能线性代数与矩阵计算
+问题　把许多点积放在一起算，怎样让同一批输入和权重在缓存里多用几次？
+
 36 线性代数的计算基础｜向量空间与线性映射、矩阵范数、特征值、奇异值分解、条件数、BLAS 分级
 37 矩阵乘法的数学与计算复杂度｜六种循环顺序、访存复杂度、Hong-Kung I/O 模型、通信下界、分块尺寸推导
 38 从零实现高速 GEMM｜朴素 GEMM、缓存与寄存器分块、矩阵打包、Microkernel、AVX2 FMA、AVX-512、GotoBLAS、BLIS
@@ -71,6 +89,8 @@ The Mathematics and Low-Level Implementation of Modern High-Performance Computin
 ★ 编写 Mini BLAS，同 OpenBLAS、oneMKL 比较。
 
 ## 09 GPU 架构与 CUDA 高性能计算
+问题　矩阵乘法交给上千个线程后，怎样分配数据，让线程少等内存？
+
 41 GPU 微体系结构｜SIMT 与 SIMD、SM、Warp、Warp Scheduler、寄存器文件、占用率、Warp Divergence
 42 GPU 内存系统｜全局与共享内存、访存合并、Bank Conflict、L1/L2、HBM、异步传输
 43 CUDA Kernel 优化｜Thread Block、Grid Stride Loop、Warp Shuffle、并行归约、共享内存分块、双缓冲、软件流水
@@ -79,6 +99,8 @@ The Mathematics and Low-Level Implementation of Modern High-Performance Computin
 ★ 分别用 CUDA 和 Triton 编写矩阵乘法与融合算子。
 
 ## 10 Transformer 的数学与底层实现
+问题　模型逐词生成时，哪些计算能复用上一步的结果？缓存要付出多少内存？
+
 46 Transformer 的完整数学推导｜Embedding、线性投影、Attention、LayerNorm、RMSNorm、GELU、SwiGLU、RoPE、稳定 Softmax
 47 Attention 的计算复杂度｜MHA、MQA、GQA、MLA、KV Cache、Prefill 与 Decode、计算量与带宽
 48 FlashAttention 的数学原理｜Online Softmax、分块归一化、I/O 感知算法、各代设计演进、并行划分、Warp Specialization、数值误差
@@ -87,6 +109,8 @@ The Mathematics and Low-Level Implementation of Modern High-Performance Computin
 ★ 从零编写支持小型 Transformer 的 C++ 推理引擎。
 
 ## 11 模型量化与低精度计算
+问题　压缩权重省下的访存时间，够不够抵消解码开销？误差会改变选词吗？
+
 51 量化的数学理论｜均匀、对称与非对称量化、舍入误差、均方误差、信噪比、异常值与参数优化
 52 INT8 与 INT4 底层实现｜位打包、半字节提取、整数点积、零点校正、累加器溢出、AVX2、VNNI、AMX、SIMD 反量化
 53 现代权重量化算法｜GPTQ、AWQ、SmoothQuant、Hessian 近似、二阶误差补偿、分组量化
@@ -95,6 +119,8 @@ The Mathematics and Low-Level Implementation of Modern High-Performance Computin
 ★ 编写 INT4 权重与 INT8 激活的量化矩阵内核，接入推理引擎。
 
 ## 12 前沿技术与研究方法
+问题　怎样用可复现的对照实验判断推理引擎快了多少、节省了多少内存、损失了多少精度？
+
 56 自动化性能优化｜Auto-tuning、搜索空间、贝叶斯优化、Cost Model、TVM、MLIR、编译器自动调度
 57 分布式高性能计算｜MPI、Ring AllReduce、All-to-All、NCCL、张量并行、流水线并行、通信与计算重叠
 58 新一代计算机体系结构｜Chiplet、CXL、HBM、Near-memory Computing、Processing-in-Memory、领域专用架构与 AI 加速器

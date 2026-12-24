@@ -38,13 +38,14 @@ function jump(id){
   if(popup.open)popup.close();
   hideSide();
   if($(id).closest('.only-code'))walkTools.querySelector('button').click();
-  if(location.hash==='#'+id)$(id).scrollIntoView();
+  if(location.hash==='#'+id)route();
   else location.hash=id;
 }
 $('close').onclick=()=>popup.close();
 popup.onclick=e=>{if(e.target===popup)popup.close()};
 function outline(){
   show('全书大纲 · 12 篇 / 60 主章 / 3 实战章 / 6 份附录',parts.map(p=>'<h3>'+safe(caption(p))+'</h3>'+
+    (p.question?'<p class="part-question">'+safe(p.question)+'</p>':'')+
     p.items.map(c=>'<button class="result" data-open="'+c.id+'"><b>'+qTitle(c)+'</b><small>'+(published(c)?'可阅读':'提纲')+'</small><div>'+safe(c.topics)+'</div></button>').join('')+(p.project?'<p>篇末工程　'+safe(p.project)+'</p>':'')).join(''));
 }
 $('outline').onclick=outline;
@@ -57,7 +58,7 @@ document.addEventListener('click',e=>{
   const c=chapters.find(c=>c.id===btn.dataset.open);
   if(published(c))return jump('ch'+c.id);
   const p=parts.find(p=>p.items.includes(c));
-  show(caption(p),'<div class="over">章节提纲 · 正文待写</div><h2>'+qTitle(c)+'</h2><p>'+safe(c.topics)+'</p>'+(p.project?'<div class="note"><b>本篇综合项目</b>'+safe(p.project)+'</div>':'')+'<button class="solid" data-open="01">阅读第一章</button> <button id="backlist">全书大纲</button>');
+  show(caption(p),'<div class="over">章节提纲 · 正文待写</div><h2>'+qTitle(c)+'</h2>'+(p.question?'<p class="part-question">'+safe(p.question)+'</p>':'')+'<p>'+safe(c.topics)+'</p>'+(p.project?'<div class="note"><b>本篇综合项目</b>'+safe(p.project)+'</div>':'')+'<button class="solid" data-open="01">阅读第一章</button> <button id="backlist">全书大纲</button>');
   $('backlist').onclick=outline;
 });
 async function copy(btn){
@@ -71,11 +72,19 @@ async function copy(btn){
   setTimeout(()=>btn.textContent=old,1600);
 }
 const sectionNum=(article,i)=>article.dataset.chapter.replace(/^0/,'')+'.'+(i+1);
-const passages=articles.filter(a=>!a.classList.contains('appendix')).flatMap(article=>all('section',article).flatMap((s,i)=>all('p,h3,li,pre,summary,tr,.katex-display',s).map(el=>{
-  const t=el.cloneNode(true);
-  all('.katex-html',t).forEach(x=>x.remove());
-  return {id:s.id,label:sectionNum(article,i)+'  '+s.querySelector('h2').textContent,text:t.textContent.replace(/\s+/g,' ')};
-})));
+function indexPassages(s,label){
+  return all('p,h3,li,pre,summary,tr,.katex-display',s).map(el=>{
+    const t=el.cloneNode(true);
+    all('.katex-html',t).forEach(x=>x.remove());
+    return {id:el.closest('details[id]')?.id||s.id,label,text:t.textContent.replace(/\s+/g,' ')};
+  });
+}
+const passages=[
+  ...indexPassages($('score-story'),'第 1 章 · '+$('score-story').querySelector('h2').textContent),
+  ...indexPassages($('book-path'),'全书导读'),
+  ...articles.filter(a=>!a.classList.contains('appendix')).flatMap(article=>all('section',article).flatMap((s,i)=>
+    indexPassages(s,sectionNum(article,i)+'  '+s.querySelector('h2').textContent)))
+];
 for(const s of all('.walk')){
   const label='第 '+s.closest('article').dataset.chapter+' 章附录 · '+s.dataset.label+' · '+s.querySelector('h2').textContent;
   passages.push({id:s.id,label,text:s.querySelector('p').textContent});
@@ -162,7 +171,7 @@ function route(){
     document.title=id+(walkTools?' 附录 · 逐行解读 · ':' ')+article.querySelector('h1').textContent+' · '+document.querySelector('.subtitle').textContent;
     sections=all('section',article);
     if(walkTools)setupWalk(id);
-    else $('compactToc').innerHTML=$('toc').innerHTML=sections.map((s,i)=>
+    else $('compactToc').innerHTML=$('toc').innerHTML=(id==='01'?'<a href="#score-story"><span>开篇</span>给候选词打分</a>':'')+sections.map((s,i)=>
       '<a href="#'+s.id+'"><span>'+sectionNum(article,i)+'</span>'+safe(s.querySelector('h2').textContent)+'</a>').join('')+
       '<a href="#code'+id+'"><span>附录</span>代码逐行解读 →</a>';
     progressKey=walkTools?article.id:id==='01'?'progress':'progress:'+id;
@@ -187,8 +196,9 @@ function progress(){
   const v=Math.min(1,Math.max(0,scrollY/Math.max(1,maxScroll())));
   $('progress').style.width=v*100+'%';$('percent').textContent=Math.round(100*v)+'%';
   document.querySelector('.right progress').value=v*100;
-  let idx=0;sections.forEach((s,i)=>{if(s.getBoundingClientRect().top<=(walkTools?175:125))idx=i});
-  if(!walkTools)all('#toc a').forEach((a,i)=>a.classList.toggle('active',i===idx));
+  const hasIntro=current.id==='ch01';
+  let idx=hasIntro?-1:0;sections.forEach((s,i)=>{if(s.getBoundingClientRect().top<=(walkTools?175:125))idx=i});
+  if(!walkTools)all('#toc a').forEach((a,i)=>a.classList.toggle('active',i===idx+Number(hasIntro)));
   else if(activeWalk!==sections[idx]){
     activeWalk=sections[idx];
     $('codeToc').querySelector('.active')?.classList.remove('active');
@@ -210,18 +220,53 @@ addEventListener('scroll',()=>{
 addEventListener('pagehide',()=>{if(scrollY>0)save(progressKey,progress())});
 addEventListener('resize',progress);
 addEventListener('hashchange',route);
+$('ch01').addEventListener('toggle',progress,true);
+
+// Read a low n-bit word as a signed two's-complement integer.
+const signedValue=(word,n)=>word>=2**(n-1)?word-2**n:word;
+const prettyInteger=x=>String(x).replace('-','−');
+function drawScore(){
+  const width=Number(document.querySelector('[data-score-width][aria-pressed=true]').dataset.scoreWidth);
+  const last=Number($('scoreLast').value);
+  $('scoreLastValue').textContent=last;
+  let exact=0,saved=0;
+  $('scoreRows').innerHTML=[[10,12],[7,1],[last,1]].map(([x,w])=>{
+    const product=x*w,before=exact;
+    exact+=product;
+    saved=signedValue((saved+product)%2**width,width);
+    return '<tr><td>'+x+' × '+w+'</td><td>'+before+' + '+product+' = '+exact+'</td><td class="'+(saved===exact?'':'invalid')+'">'+prettyInteger(saved)+'</td></tr>';
+  }).join('');
+  $('scoreVerdict').textContent='“茶” '+prettyInteger(saved)+' 分，“水” 100 分。选“'+(saved>100?'茶':'水')+'”。';
+  $('scoreVerdict').classList.toggle('invalid',saved!==exact);
+}
+const scoreWidths=all('[data-score-width]');
+scoreWidths.forEach(b=>b.onclick=()=>{
+  scoreWidths.forEach(option=>option.setAttribute('aria-pressed',option===b));
+  drawScore();
+});
+$('scoreLast').oninput=drawScore;
+$('scoreReset').onclick=()=>{$('scoreLast').value=1;scoreWidths[0].click()};
+drawScore();
 
 // One byte, two decoding rules.
 let byte=128;
 function weights(){
+  const terms=[];
   $('weights').innerHTML=Array.from({length:8},(_,j)=>{
     const k=7-j, b=(byte>>k)&1;
-    return '<button aria-label="翻转第 '+k+' 位" aria-pressed="'+!!b+'" data-index="'+k+'"><small>2<sup>'+k+'</sup></small><b>'+b+'</b></button>';
+    if(b)terms.push(2**k);
+    return '<button aria-label="翻转第 '+k+' 位，位权 '+2**k+'" aria-pressed="'+!!b+'" data-index="'+k+'"><small>'+2**k+'</small><b>'+b+'</b></button>';
   }).join('');
   $('unsigned').textContent=byte;
-  $('signed').textContent=byte>=128?byte-256:byte;
+  $('signed').textContent=signedValue(byte,8);
   $('hex').textContent='0x'+byte.toString(16).toUpperCase().padStart(2,'0');
+  const expanded=terms.length>1?terms.join(' + '):terms.length?'1 × '+byte:'所有位都是 0';
+  const signedMath=byte<128?'最高位是 0，仍为 '+byte:
+    (byte===128?'128 − 256':'−'+expanded)+' = '+prettyInteger(byte-256);
+  $('weightMath').textContent='无符号　'+expanded+' = '+byte+'\n补码　　'+signedMath;
+  all('[data-byte]').forEach(b=>b.setAttribute('aria-pressed',Number(b.dataset.byte)===byte));
 }
+all('[data-byte]').forEach(b=>b.onclick=()=>{byte=Number(b.dataset.byte);weights()});
 $('weights').onclick=e=>{
   const b=e.target.closest('button');if(!b)return;
   const i=Number(b.dataset.index);byte^=1<<i;weights();
@@ -252,7 +297,7 @@ function setup(){
   const a=$('a').valueAsNumber,b=$('b').valueAsNumber;
   const valid=[a,b].every(x=>Number.isInteger(x)&&x>=0&&x<m);
   $('a').max=$('b').max=m-1;
-  const dec=x=>x>=m/2?x-m:x;
+  const dec=x=>signedValue(x,n);
   $('domain').textContent=valid?'输入范围 0 至 '+(m-1)+'   ·   补码读法  ('+dec(a)+') + ('+dec(b)+')':'请输入 0 至 '+(m-1)+' 之间的整数';
   $('domain').classList.toggle('invalid',!valid);
   ['step','play','range','reset'].forEach(k=>$(k).disabled=!valid);
@@ -278,7 +323,7 @@ function draw(){
   for(const k of ['a','b','c','p','g','s','o'])$('wire'+k).textContent=k.toUpperCase()+'='+r[k];
   $('explain').textContent=(done?'第 '+index+' 位':'预览第 0 位')+'　'+r.a+' + '+r.b+' + '+r.c+' = '+r.s+' + 2 × '+r.o+'　'+(r.g?'生成进位':r.p?'传播输入进位':'清除进位');
   const sum=r.sum;
-  $('summary').textContent=done===n?'无符号 '+sum+'　补码 '+(sum>=2**(n-1)?sum-2**n:sum)+'　CF = '+r.o+'　OF = '+(r.c^r.o):done?'低 '+done+' 位的和为 '+sum+'，送往下一位的进位为 '+r.o+'。':'从右端第 0 位开始。高亮信号为 1，点号表示尚未计算。';
+  $('summary').textContent=done===n?'无符号 '+sum+'　补码 '+signedValue(sum,n)+'　CF = '+r.o+'　OF = '+(r.c^r.o):done?'低 '+done+' 位的和为 '+sum+'，送往下一位的进位为 '+r.o+'。':'从右端第 0 位开始。高亮信号为 1，点号表示尚未计算。';
 }
 function tick(){done=Math.min(n,done+1);draw();if(done===n)stop()}
 $('play').onclick=()=>{
@@ -289,7 +334,11 @@ $('play').onclick=()=>{
 $('step').onclick=()=>{stop();tick()};
 $('reset').onclick=setup;
 $('range').oninput=()=>{done=Number($('range').value);stop();draw()};
-$('width').onchange=()=>{n=Number($('width').value);setCase(0)};
+$('width').onchange=()=>{
+  n=Number($('width').value);
+  if([$('a'),$('b')].some(el=>el.valueAsNumber>=2**n))setCase(0);
+  else setup();
+};
 $('a').oninput=$('b').oninput=setup;
 all('[data-case]').forEach(b=>b.onclick=()=>setCase(Number(b.dataset.case)));
 setup();

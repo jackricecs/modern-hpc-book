@@ -9,12 +9,14 @@ for(const line of read('docs/OUTLINE.md').split('\n')){
   if(line.startsWith('## ')){
     const [,id,title]=line.match(/^## (\S+) (.+)/);
     parts.push({id,title,items:[]});
+  }else if(line.startsWith('问题　')){
+    parts.at(-1).question=line.slice(3);
   }else if(line.includes('｜')){
     const [,id,title,topics]=line.match(/^(\S+) (.+?)｜(.+)/);
     parts.at(-1).items.push({id,title,topics});
   }else if(line.startsWith('★ '))parts.at(-1).project=line.slice(2);
 }
-if(parts.length!==13 || !parts.every((p,i)=>i===12?p.items.length===6:p.items.length===(i===0?8:5) && p.project))throw Error('outline');
+if(parts.length!==13 || !parts.every((p,i)=>i===12?p.items.length===6:p.items.length===(i===0?8:5) && p.question && p.project))throw Error('outline');
 const source=path=>read(path).split('\n').map(l=>{
   if(l.trim().startsWith('//'))return '<span class="comment">'+esc(l)+'</span>';
   return esc(l).replace(/\b(constexpr|return|static_assert|for|unsigned|template|bool|auto|if|int|void|using|struct|const|int64_t|uint32_t|char|false|true|include)\b/g,'<span class="kw">$1</span>');

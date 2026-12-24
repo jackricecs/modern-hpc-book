@@ -22,9 +22,11 @@ kbd{margin-left:auto;font:12px var(--mono);border:1px solid var(--line);padding:
 #side{background:var(--bg);padding:32px 18px 50px 22px;border-right:1px solid var(--line)}
 .bar,.codebar,.dialoghead,.status,footer,.footlinks{display:flex;align-items:center;justify-content:space-between;gap:8px}
 #side>.bar{margin:0 4px 1px;font-size:16px}
-#side>.bar button,#outline{color:var(--accent);font-size:13px}
+#side>.bar button,.book-links button{color:var(--accent);font-size:13px}
 #side>small{margin-left:5px}
-#outline{margin:10px 0 16px;padding:5px}
+.book-links{display:flex;flex-wrap:wrap;gap:4px;margin:10px 0 16px}
+.book-links button{padding:5px}
+.part-question{padding-left:12px;border-left:3px solid var(--accent)}
 summary{cursor:pointer;list-style:none}
 summary::-webkit-details-marker{display:none}
 #tree summary{display:flex;align-items:baseline;font-size:14px;font-weight:600;gap:9px;padding:13px 2px;border-top:1px solid var(--line);line-height:1.55}
@@ -67,6 +69,34 @@ code,pre{font: .92em/1.65 var(--mono)}
 .opening,.lab{border:1px solid var(--line);border-radius:14px;padding:22px 26px 19px;background:var(--bg);margin:1.3em 0 1.6em;font-size:15px;line-height:1.65}
 .opening{background:radial-gradient(circle at 1px 1px,color-mix(in srgb,var(--accent) 9%,transparent) 1px,transparent 1.1px) 0 0/16px 16px,var(--bg)}
 .over em{font:16px var(--mono);color:var(--rust)}
+#score-story,#score-lab,#byte-lab,#ch01 details{scroll-margin-top:86px}
+#ch01 p{text-align:start}
+#book-path ul{list-style:none;padding:0}
+#book-path li a:first-child{white-space:nowrap}
+#ch01 :is(li,p) code{white-space:nowrap}
+#score-story h2{font-size:1.24em;margin-bottom:0}
+#score-story p{margin:.75em 0}
+.score-equation{display:flex;align-items:flex-end;justify-content:center;gap:clamp(6px,1.8vw,24px);font:600 1.18em/1.55 var(--mono);margin:1.1em 0}
+.score-equation span{text-align:center;font:400 .85em/1.65 var(--mono);color:var(--soft)}
+.score-equation b{display:block;color:var(--accent);font-size:1.18em}
+.score-equation b:before{content:'↓';display:block;font:14px/1 var(--mono);color:var(--soft)}
+.score-equation strong{color:var(--accent)}
+#score-lab .presets,#byte-lab .presets{margin:12px 0;gap:6px;font-size:14px}
+#score-lab [aria-pressed=true],#byte-lab [data-byte][aria-pressed=true]{color:white;background:#006d64}
+#score-lab table{margin:12px 0;background:var(--paper);font-size:1em;font-variant-numeric:tabular-nums}
+#score-lab :is(th,td),.place-values :is(th,td){text-align:center;padding:.4em .25em}
+#scoreRows td:last-child{font-weight:600}
+#scoreRows .invalid{background:var(--hi)}
+#scoreVerdict{padding:9px 0;font-weight:600}
+#scoreLast{padding:0;vertical-align:middle}
+#scoreLastValue{font:600 1em var(--mono);color:var(--accent)}
+.place-values td{font:1.1em var(--mono)}
+.place-values tbody tr:last-child{background:var(--pale)}
+.truncate-examples :is(th,td){text-align:center;font-variant-numeric:tabular-nums}
+.truncate-examples code{font-size:1.08em;background:transparent;color:var(--accent);letter-spacing:.08em}
+.truncate-examples del{color:var(--rust);margin-right:.25em}
+#byte-lab .presets button{background:var(--paper);border:1px solid var(--line)}
+#weightMath{white-space:pre-line;font:14px/1.8 var(--mono);margin-bottom:8px}
 #weights{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:clamp(4px,.65vw,12px);margin:10px 0 19px}
 #weights button{padding:0;transition:transform .15s;background:none}
 #weights button:hover{transform:translateY(-3px)}
@@ -139,8 +169,8 @@ svg text{fill:var(--ink);font:16px var(--mono)}
 #fpFields,#fpFormula,.fp-neighbors small{font:14px/2 var(--mono);color:var(--soft)}
 .fp-neighbors{justify-content:space-between}
 :is(#ch02,#ch03,#ch04,#ch05) .scroll table{margin:0;min-width:470px}
-:is(#ch02,#ch03,#ch04,#ch05) .katex{position:relative}
-:is(#ch02,#ch03,#ch04,#ch05) .katex:not(.katex-display *){max-width:100%;overflow:auto hidden;display:inline-block;vertical-align:middle}
+:is(#ch01,#ch02,#ch03,#ch04,#ch05) .katex{position:relative}
+:is(#ch01,#ch02,#ch03,#ch04,#ch05) .katex:not(.katex-display *){max-width:100%;overflow:auto hidden;display:inline-block;vertical-align:middle}
 button.solid,.tabs button.active,.lab button:hover,.tabs button:hover{background:#006d64;color:#fff;border-color:transparent}
 .tabs{margin-bottom:0}.tabs button:last-child{margin-left:auto}
 .codebar{font-size:14px;margin-top:22px}
@@ -181,6 +211,11 @@ h1{font-size:clamp(24px,6.65vw,32px);letter-spacing:0}
 .eyebrow{font-size:11px;gap:7px}.eyebrow b{font-size:11px}.eyebrow i{width:12px}
 .meta{gap:8px;font-size:12px}.meta span+span:before{margin-right:8px}
 .lab,.opening{padding:15px 12px}
+.score-equation{font-size:clamp(15px,4.5vw,19px);gap:clamp(4px,1.6vw,8px)}
+#score-lab table,.truncate-examples{font-size:13px}
+#byte-lab .presets button{font-size:13px;padding:5px 8px}
+#ch01 table code{white-space:nowrap}
+#ch01 .place-values :is(th,td){padding:.4em .15em}
 #weights b{font-size:21px;border-radius:5px}
 #weights small{font-size:12px}
 .readings{text-align:center;font-size:12px}
@@ -447,6 +482,7 @@ pre{scroll-margin-top:140px}
 #tinyBits button:hover{box-shadow:inset 0 0 0 2px var(--rust)}
 #tinyBits .frac:hover{color:var(--ink);background:var(--paper)}
 #microTable button{width:100%;text-align:left;padding:4px 7px}
+#microVote{margin-top:10px;background:var(--pale);padding:10px 12px;border-radius:6px;font-size:14px;white-space:pre-line}
 #microTable button[aria-pressed=true]{background:#006d64;color:white}
 #microTable tr:has([aria-pressed=true]){background:var(--pale)}
 #microCells{display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:4px;margin:10px 0}

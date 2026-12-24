@@ -4,6 +4,7 @@
   <p>计数器每次加 1，为什么到了 16,777,216 就停下了？</p>
   <div class="meta"><span>基础篇</span><span>9 节</span><span>2 个交互实验</span><span>C++20</span><a href="#code02">附录 · 代码逐行解读 →</a></div>
 </header>
+<p>把<a href="#score-story">“茶”的分数</a>改用 32 位浮点数保存，既能记小数，也能精确算出 $127+1=128$。那就一直加 1，看看它能走多远。下面的 +1 和 +2 分别表示比 16,777,216 多 1 和多 2。</p>
 <div class="opening lab">
   <div class="over">实验 01 <em>/</em> 哪个刻度接住这次加法？</div>
   <div class="round-controls">

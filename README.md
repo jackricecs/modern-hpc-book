@@ -2,11 +2,15 @@
 
 [在线阅读](https://jackricecs.github.io/modern-hpc-book/) · [单文件离线版](https://github.com/jackricecs/modern-hpc-book/releases/latest/download/modern-hpc-book.html) · [完整 ZIP](https://github.com/jackricecs/modern-hpc-book/releases/latest/download/modern-hpc-book.zip) · [所有版本](https://github.com/jackricecs/modern-hpc-book/releases)
 
-从单条 CPU 指令到大语言模型推理引擎。每章从能动手验证的问题出发，结合数学推导、交互实验、C++ 源码和汇编观察。
+怎样让语言模型用更少的内存、更短的时间算出下一个词，同时把误差控制在允许范围内？从给一个词打分的点积出发，逐步走到矩阵乘法和推理引擎。每次改动都要和参考答案比较，再衡量内存与时间开销。
+
+第一次读，先打开[打分实验](index.html#score-lab)。给“我喝了一杯___”选词，“水”得 100 分，“茶”得 10 × 12 + 7 × 1 + 1 × 1 = 128 分。把存分数的格子从 16 位缩到 8 位，为什么反而选了“水”？先在纸上算到 127，再加 1。第一章的手算和网页实验无需编译器，完整推导可以展开阅读。
+
+[全书导读](index.html#book-path)串起第一篇的五个问题。到[篇末工程](index.html#micro-lab)，把 64 个权重从 128 字节压到 34 字节，检查哪些输入会改变选词。这一篇验证数值与存储量，未测量推理速度。
 
 | 已开放章节 | 动手实验 |
 | --- | --- |
-| [01 从数学整数到机器整数](https://jackricecs.github.io/modern-hpc-book/#ch01) | 翻转位串、单步追踪进位和溢出 |
+| [01 从数学整数到机器整数](https://jackricecs.github.io/modern-hpc-book/#ch01) | 切换累加器位宽给候选词打分、翻转位串、单步追踪进位与溢出 |
 | [02 浮点数与 IEEE 754](https://jackricecs.github.io/modern-hpc-book/#ch02) | 拖动舍入数轴、[编解码 binary32](https://jackricecs.github.io/modern-hpc-book/#codec)、对照 FMA |
 | [02A 汇编入门](index.html#ch02A) | 逐条交换 BGRA 通道，检查 PCM16 的符号扩展 |
 | [02B 汇编分支](index.html#ch02B) | 输入一段日志，观察 CMP、条件跳转与 UTF-8 字节偏移 |

@@ -199,6 +199,12 @@ function initPrecision(){
     $('microRead').innerHTML=tiles([['块峰值',fmt(r.peak)],['有效尺度',fmt(r.scale)],['量化值',fmt(r.q)],['还原值',fmt(r.y)]]);
     $('microWhy').textContent=sim.name+' · 块 '+r.block+'，元素 '+at+'。'+(r.scale?'原值除以尺度得到 '+fmt(r.u)+'。':'块尺度为零，整块还原为零。')+'还原值减原值为 '+fmt(r.err)+'。本方案的 RMSE 为 '+fmt(sim.rmse)+'，最大绝对误差为 '+fmt(sim.worst)+'。'+
       (sim.name==='NVFP4'?'全局尺度为 '+fmt(sim.g)+'，块尺度为 '+fmt(r.scale/sim.g)+'。':'');
+    const vote=w=>{
+      const score=128*w;
+      return '128 × '+fmt(w)+' = '+fmt(score)+' 分，'+(score>100?'选“茶”':score<100?'选“水”':'两词同分');
+    };
+    $('microVote').textContent=sim.over?'这行权重出现了溢出，无法可靠比较分数。':
+      '只看下标 '+at+' 时，“水”固定得 100 分。\n压缩前“茶”得 '+vote(r.x)+'。\n压缩后“茶”得 '+vote(r.y)+'。';
     for(const [i,b] of all('#microCells button').entries())b.setAttribute('aria-pressed',String(i===at));
   }
   function display(){
@@ -221,7 +227,7 @@ function initPrecision(){
   }
   function sample(){
     const p=+$('microPeak').value,i=+$('microPos').value;
-    xs=lpSample(2**p,i);at=i===1?0:1;
+    xs=lpSample(2**p,i);at=i===7?0:7;
     $('microA').textContent=2**p;$('microI').textContent=i;
     $('microEdit').textContent='使用八个数循环的样本。';
     simulate();

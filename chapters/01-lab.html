@@ -1,9 +1,11 @@
 <section id="lab">
-<h2>实验室：让进位走一遍</h2>
-<p>先用默认的 127 加 1。第 0 位生成进位，第 1 到 6 位接力传播，第 7 位接到进位却不再向外传。把输入改成 255 加 1，看最后一级如何变化。每一步表示一个逻辑依赖，动画速度不对应真实 CPU 周期。</p>
+<h2>把同一道加法换成 16 位</h2>
+<p>先选 8 位，点“正数越界”，得到 127 加 1。按“单步”，从右往左看“和”与“进位出”两行。完成七步时，和的低七位全是 0，进位还在路上。再按一次，记下补码和 OF。</p>
+<p>只把位宽改成 16 位，保留 127 和 1，拖动滑块到最右端。原来位权为 −128 的那一列现在值多少？最后用 8 位的“全 1 加 1”对照。每步表示一次逻辑运算，播放速度与真实 CPU 周期无关。</p>
+<p>第一次可以只看数字表。下方电路图里，XOR、AND、OR 分别表示异或、与、或，具体规则见<a href="#gate-logic">全加器推导</a>。</p>
 <div class="lab">
-<div class="bar"><div class="over">实验 02 <em>/</em> 逐位进位加法器</div><select id="width" aria-label="选择位宽"><option value="4">4 位</option><option value="8" selected>8 位</option><option value="16">16 位</option><option value="32">32 位</option></select></div>
-<div class="presets"><button data-case="0">正数越界</button><button data-case="1">进位溢出字长</button><button data-case="2">两个最小负数</button><button data-case="3">普通加法</button></div>
+<div class="bar"><div class="over">实验 03 <em>/</em> 逐位进位加法器</div><select id="width" aria-label="选择位宽"><option value="4">4 位</option><option value="8" selected>8 位</option><option value="16">16 位</option><option value="32">32 位</option></select></div>
+<div class="presets"><button data-case="0">正数越界</button><button data-case="1">全 1 加 1</button><button data-case="2">两个最小负数</button><button data-case="3">普通加法</button></div>
 <div class="entry"><label>A <input id="a" type="number" min="0" value="127"></label> + <label>B <input id="b" type="number" min="0" value="1"></label></div>
 <small id="domain"></small>
 <div class="scroll"><div id="board"></div></div>
@@ -24,27 +26,37 @@
 <text x="22" y="31" id="wirea"/><text x="22" y="61" id="wireb"/><text x="22" y="92" id="wirec"/><text x="222" y="16" id="wirep"/><text x="227" y="120" id="wireg"/><text x="534" y="46" id="wires"/><text x="536" y="131" id="wireo"/></g></svg>
 <div id="explain" aria-live="polite"></div></div>
 <div class="playback"><button id="play" class="solid">▶ 播放</button><button id="step">单步</button><button id="reset">复位</button><input type="range" id="range" min="0" value="0" aria-label="已完成位数"><output id="count"></output></div>
-<div id="summary"></div>
+<div id="summary" role="status"></div>
 </div>
-<h3>从串行传播到并行前缀</h3>
+<p>两次算 127 加 1，低八位都是 <code>1000 0000</code>。在十六位里，符号由更靠左的第 15 位决定，第 7 位的位权变回 +128。两次的 CF 都为 0，OF 从 1 变成 0。现在程序能选回“茶”了。想先检验自己会不会判断位宽，可以去做<a href="#practice">三道手算题</a>。</p>
+<details id="prefix-proof"><summary>推导　32 位加法需要等 32 次吗？</summary>
+<p>用 <a href="#gate-logic">全加器</a>里的两个信号来想。两位都是 1 时必定产生进位，记 $G=1$。两位不同时，输入进位会原样传过去，记 $P=1$。例如 <code>0111</code> 加 <code>0001</code>，最右列产生进位，中间两列把它传过去。若提前知道中间两列都能传，就能把它们当成一段。</p>
 <p>32 位是否必须依次等完 32 级？将一段相邻位看作一个关于输入进位 $c$ 的函数 $F(c)=G\lor(P\land c)$。先经过低段 L，再经过高段 H。代入并用分配律展开，可得</p>
 $$\begin{aligned}
 F_H(F_L(c))&=G_H\lor(P_H\land G_L)\lor(P_H\land P_L\land c),\\
 (G,P)&=\big(G_H\lor(P_H\land G_L),\,P_H\land P_L\big).
 \end{aligned}$$
 <p>合并后仍是同样形式。把三个连续段按两种括号顺序展开，生成项均为 $G_3\lor P_3G_2\lor P_3P_2G_1$，传播项均为 $P_3P_2P_1$（这里省略的乘号代表逻辑与）。因此可以按树形做并行前缀合并。每轮把已覆盖的跨度翻倍，32 位在 5 轮合并后即可覆盖全长。代价是额外布线和逻辑门。5 是合并层数，不能当作 5 个 CPU 时钟周期。</p>
+</details>
 </section>
 
 <section id="cpp">
-<h2>C++20 与完整底层实现</h2>
-<p>数学解释与电路模型已经确定。现在要确保 C++ 编译器按我们预想的规则求值。以下实验使用提供精确位宽整数类型、<code>int</code> 宽 32 位的环境。</p>
+<h2>C++ 在哪一步把 128 变成 −128？</h2>
+<p>给“茶”打分时，假设前两项的和保存在 <code>int8_t s = 127;</code> 里。这个类型存八位有符号整数。下面三行都从同一个 s 出发，环境采用 C++20，<code>int</code> 宽 32 位，并提供精确位宽整数类型。</p>
+<table><thead><tr><th>分别试一行</th><th>读回的值</th></tr></thead><tbody>
+<tr><td><code>auto t = s + 1;</code></td><td>128。相加前 s 先提升为 int，和也保存在 int 中。</td></tr>
+<tr><td><code>int8_t t = s + 1;</code></td><td>−128。加法仍得到 128，写回八位才变成 −128。</td></tr>
+<tr><td><code>int16_t t = s + 1;</code></td><td>128。十六位能保存这个结果。</td></tr></tbody></table>
+<p>第一行和第二行做了相同的加法。区别出在<strong>赋值转换</strong>。按 C++20 的<a href="https://eel.is/c++draft/conv.integral">整数转换规则</a>，转换到八位整数会选取目标范围内与 128 模 256 同余的值。若连做加法的类型都装不下，规则又会改变。</p>
+<h3>先确定在哪个类型里做加法</h3>
 <table><thead><tr><th>表达式</th><th>发生了什么</th></tr></thead><tbody>
 <tr><td><code>uint8_t(255) + uint8_t(1)</code></td><td>两个操作数提升到 int，得到 256。</td></tr>
 <tr><td><code>uint8_t(256)</code></td><td>转换到 8 位无符号类型，取得 0。</td></tr>
 <tr><td><code>UINT32_MAX + 1u</code></td><td>本机以 32 位无符号类型求和，模 2³² 得 0。</td></tr>
 <tr><td><code>INT_MAX + 1</code></td><td>若在 int 中求值，超出范围，行为未定义。</td></tr></tbody></table>
 <p>补码描述如何用位串表示数。表达式能否越界由语言的运算规则决定。即使某台机器的加法器只留下低位，编译器也可在没有有符号溢出的前提下简化 <code>x + 1 &gt; x</code>。把结果事后转为宽类型已经太晚，应先扩大操作数，再相加。</p>
-<h3>代码导读</h3>
+<h3>用四个函数核对纸上的答案</h3>
+<p>可以先看<a href="#ripple">逐行解读中的 127 加 1</a>。程序先按位算一次，再用更宽的整数独立算一次。熟悉这个例子后，再看它怎样检查全部八位输入。</p>
 <ol><li><code>full</code> 只处理三个 0 或 1。<code>^</code>、<code>&amp;</code> 和 <code>|</code> 分别对应异或、与和或。</li>
 <li><code>ripple&lt;N&gt;</code> 用右移与掩码取位。每轮开始，变量 <code>c</code> 保存 $c_i$，低 $i$ 位已经正确。先保存进入本位的进位，再计算下一进位。离开最后一轮时两者的异或就是 OF。循环计数器可以使用自增，产生数据和的路径只用移位和逻辑门。</li>
 <li><code>decode</code> 的前提是输入已落在 $[0,2^N)$。用 64 位常数构造 $2^{32}$，避开对 32 位数左移 32 位的错误。每个输入都先检查或由位宽保证。</li>
@@ -92,7 +104,16 @@ zig c++ -std=c++20 -O2 -S -masm=intel examples/checked.cpp -o checked.s</code></
 
 <section id="practice">
 <h2>习题、解答与延伸阅读</h2>
-<p>先在纸上写出结论，再打开解答。第 2 题可以用上面的单步实验验证。</p>
+<aside class="note"><b>如果要修改开头的打分程序</b>保留原来的输入和权重，把每次累加和最后的分数都存到足够宽的类型里。对这三个乘积，十六位有符号整数就够了。再和纸上的 120、127、128 逐步核对，最后检查 128 大于 100，胜出的是“茶”。</aside>
+<h3>先换一组数，看看能不能自己选位宽</h3>
+<details><summary>热身　把“茶”的最后一个输入改成 3，会选谁？</summary>
+<p>纸上得到 $120+7+3=130$。用八位存下 <code>1000 0010</code>，补码读成 $-128+2=-126$，于是选“水”。十六位读到 130，选“茶”。回到<a href="#score-lab">打分实验</a>核对。</p></details>
+<details><summary>应用　每项乘积都在 −20 到 20 之间，八位补码最多能保证累加几项？</summary>
+<p>从 0 开始，6 项的和最小为 −120，最大为 120，之前的每一步也都在范围内。7 项如果全是 20，总和是 140，超出 127。所以能保证 6 项。限制来自最坏输入，有正有负时可能加更多项也不越界。第五章会用同样的方法<a href="#integer-dot">给整数点积选累加器</a>。</p></details>
+<details><summary>辨析　127 加 1 再减 1，最后读到 127，能证明每一步都对吗？</summary>
+<p>八位补码按低位写回。第一步从 <code>0111 1111</code> 变成 <code>1000 0000</code>，读成 −128。再减 1 又回到 <code>0111 1111</code>。最终读数正确，中途却有两次越界。如果中间要比较分数，第一次越界就可能改变选择。</p></details>
+<h3>证明、编程与研究题</h3>
+<p>先在纸上写出结论，再打开解答。第 2 题可以用<a href="#lab">单步实验</a>验证。第 5 至 7 题用到<a href="#congruence">剩余类</a>和<a href="#ring-cancel">约分的条件</a>。</p>
 <details><summary>01 · 证明　为什么加法逆元等于自身的 8 位编码只有两个？</summary><p>条件为 $2x\equiv0\pmod{256}$，即存在整数 $k$ 使 $2x=256k$，故 $x=128k$。在 $0\le x&lt;256$ 内只有 0 与 128。推广到 $n$ 位即 0 与 $2^{n-1}$。</p></details>
 <details><summary>02 · 手算　用 8 位相加 200 与 100，CF、OF 分别是多少？</summary><p>无符号和 300 的低八位是 44，CF 为 1。200 对应补码 −56，故补码数学和为 $-56+100=44$，OF 为 0。两种读法同样返回 <code>0010 1100</code>。</p></details>
 <details><summary>03 · 编程　怎样在没有更宽整数的情况下检查有符号加法？</summary><p>若 b 为正，先看 a 是否超过最大值减 b。若 b 为负，先看 a 是否小于最小值减 b。两次减法都在安全区间内，短路求值保证只算匹配的一项。</p><pre><code id="checkedEx">#include &lt;climits&gt;
@@ -118,7 +139,7 @@ bool checked_add(int a, int b, int&amp; out) {
 <li><a href="https://github.com/llvm/llvm-project/blob/main/llvm/include/llvm/Support/MathExtras.h">LLVM · MathExtras.h</a>　搜索 AddOverflow，比较编译器内建操作与通用实现，找出如何避免先发生有符号越界。</li>
 <li><a href="https://github.com/google/highway/blob/master/hwy/ops/shared-inl.h">Google Highway · shared-inl.h</a>　搜索 Rebind。记录改变元素宽度后哪些量保持不变，再回到第 3 节区分数值扩展和类型描述。</li>
 </ul>
-<aside class="note"><b>下一章的起点</b>对固定精度整数，相邻的可表示值总相差 1。若想在 32 位里同时装下星系的距离和原子的尺度，就必须放弃这种等间距。下一章从间距如何随指数变化开始。</aside>
+<aside class="note"><b>如果分数里还有小数呢？</b>改用 32 位浮点数，127 加 1 能精确得到 128。可是分数到了 16,777,216，再加 1 竟然原地不动。<a href="#ch02">下一章</a>把数轴放大，找出这个 1 去了哪里。</aside>
 </section>
 <a class="code-end" href="#code01"><b>本章附录 · 代码逐行解读</b><span>查看源码、命令与汇编 →</span></a>
 <footer><a href="#top">↑ 返回章首</a><button data-open="02">下一章　浮点数与 IEEE 754 →</button></footer>

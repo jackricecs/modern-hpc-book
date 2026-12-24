@@ -9,14 +9,30 @@
   check(all('#tree button').length===69,'69 entries');
   check(all('.katex-display').length>=15 && !all('.katex-error').length,'math');
   check(getComputedStyle(document.querySelector('.katex')).fontFamily.includes('KaTeX'),'formula font');
+  const savedScores=()=>all('#scoreRows td:last-child').map(t=>t.textContent).join(',');
+  check(savedScores()==='120,127,−128'&&$('scoreVerdict').textContent.includes('选“水”'),'narrow score');
+  document.querySelector('[data-score-width="16"]').click();
+  check(savedScores()==='120,127,128'&&$('scoreVerdict').textContent.includes('选“茶”'),'wide score');
+  click('scoreReset');
+  $('scoreLast').value=0;$('scoreLast').oninput();
+  check(savedScores()==='120,127,127','score boundary');
+  $('scoreLast').value=3;$('scoreLast').oninput();
+  check(savedScores()==='120,127,−126','score exercise');
+  click('scoreReset');
   $('weights').firstChild.click();check($('signed').textContent==='0','toggle');
+  document.querySelector('[data-byte="253"]').click();
+  check($('signed').textContent==='-3'&&$('weightMath').textContent.includes('−128 + 64'),'expanded weights');
   click('restore');check($('signed').textContent==='-128','restore');
   click('find');$('query').value='Highway';$('query').oninput();
   document.querySelector('#hits [data-open="25"]').click();
   check($('pane').textContent.includes('Rebind'),'search hit');
   click('backlist');check(all('#pane .result').length===69,'outline');
+  check(all('#pane .part-question').length===12,'one question per part');
   click('close');click('guide');check($('pane').textContent.includes('v0.7'),'guide');click('close');
   click('theme');click('theme');click('font');click('font');click('font');click('font');
+  $('width').value=16;$('width').onchange();
+  $('range').value=16;$('range').oninput();
+  check($('a').value==='127'&&$('b').value==='1'&&$('summary').textContent.includes('补码 128　CF = 0　OF = 0'),'same inputs, wider adder');
   for(const width of [4,8,16,32]){
    $('width').value=width;$('width').onchange();
    for(const j of [0,1,2,3]){
@@ -35,6 +51,13 @@
     const changed=new Promise(resolve=>addEventListener('hashchange',resolve,{once:true}));
     action();await changed;
   };
+  await navigate(()=>document.querySelector('.book-links [data-jump]').click());
+  check($('book-path').open,'open reading path');
+  $('book-path').open=false;
+  click('find');$('query').value='自然投影';$('query').oninput();
+  await navigate(()=>document.querySelector('#hits [data-jump="ring-map"]').click());
+  check($('ring-map').open,'open a folded proof from search');
+  $('ring-map').open=false;
   await navigate(()=>document.querySelector('#tree [data-open="02"]').click());
   check(!$('ch02').hidden&&$('ch01').hidden&&$('toc').textContent.includes('2.9'),'chapter 2');
   check(document.documentElement.scrollWidth<=innerWidth+1,'float overflow');
@@ -179,6 +202,14 @@
   check($('intData').lastChild.querySelector('b').textContent==='1.25','affine padding');
   click('intReset');
   check($('microTable').textContent.includes('0.467707173'),'MXFP4 result');
+  const voteAt=i=>{
+    $('microCells').children[i].click();
+    return $('microVote').textContent;
+  };
+  check(voteAt(7).includes('0 分，选“水”')&&voteAt(39).endsWith('128 分，选“茶”。'),'MXFP4 changes one choice');
+  $('microTable').children[1].querySelector('button').click();
+  check([7,39].every(i=>voteAt(i).endsWith('128 分，选“茶”。')),'E4M3 preserves choices');
+  click('microReset');
   $('microCells').children[40].click();$('microValue').value=32;click('microApply');
   check($('microTable').children[6].children[2].textContent==='62','two outliers');
   click('microReset');
