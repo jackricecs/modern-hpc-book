@@ -1,5 +1,10 @@
 const commands=require('./commands.cjs');
 const titles={
+  '06':['从进位摘要到带符号的乘积','先跟踪<a href="#gp-source">三层前缀网络</a>，再看<a href="#booth-source">四行部分积</a>怎样经过<a href="#csa-source">两次压缩</a>。'],
+  '07':['同一步打分，三份目标代码','比较<a href="#isa-win">x86-64</a>、<a href="#isa-a64">AArch64</a> 和 <a href="#isa-rv">RV64</a> 的输出，再<a href="#rv-decode">拆开指令字段</a>。'],
+  '08':['五级流水线的每次时钟更新','从<a href="#pipe-hazard">依赖关系</a>读到<a href="#pipe-shift">插入气泡</a>，最后核对<a href="#pipe-results">四种执行时序</a>。'],
+  '09':['从一条依赖链到四条独立链','对照<a href="#chain-serial">串行</a>与<a href="#chain-parallel">交错</a>更新，沿<a href="#asm-serial">寄存器依赖</a>读到<a href="#chain-raw">九对计时</a>。'],
+  '10':['从方向预测到乱序提交','追踪<a href="#predict-index">计数器</a>、<a href="#ooo-dispatch">版本分配</a>和<a href="#ooo-write">猜错后的恢复</a>，在<a href="#ooo-trace">默认轨迹</a>找到两次 I9。'],
   '05':['从 BF16 舍入到 MXFP4 打包','先跟踪 <a href="#bf-round">中点取偶</a>和<a href="#bf-asm">进位标志</a>，再把 <a href="#mx-encode">E2M1 编码</a>装进<a href="#mx-pack">十七字节的块</a>。'],
   '04':['位图调度与日志压缩','从 <a href="#word-mask">最后一个字的掩码</a> 读到 <a href="#word-swar">分组计数</a>，再对照 <a href="#ids-get">变长解码</a> 和 <a href="#bucket-asm">常数除法汇编</a>。'],
   '03':['求和误差与稳定计算','从 <a href="#step-source">Kahan 的四条语句</a> 读到 <a href="#step-asm">寄存器里的补偿量</a>，或直接看 <a href="#stats-source">在线方差</a>。'],

@@ -1,0 +1,89 @@
+<header class="hero">
+<div class="eyebrow"><b>CHAPTER 08</b><i></i>第二篇 · CPU 是如何真正执行程序的</div>
+<h1>指令流水线</h1>
+<p>六条指令，每条经过五级。有人算出要 30 拍，有人坚持 10 拍就够。把六条指令交给同一份模型，第一次却得到了 13 拍。多出来的三拍藏在哪里？</p>
+<div class="meta"><span>11 节</span><span>4 个交互实验</span><a href="#pipe-lab">单步看五级流水</a><a href="#code08">附录 · 代码逐行解读 →</a></div>
+</header>
+<p>回到“茶”的分数。为了只研究取数和相加，先把三个乘积 120、7、1 放进内存。用三条加载指令把它们读进三个寄存器，再用三条加法指令依次累加到 S。参考结果仍是 $0\to120\to127\to128$。下一章会把乘法搬回处理器。</p>
+<p>先读<a href="#clock-lab">第六章的采样时刻</a>和<a href="#address-lab">第七章的字节地址</a>。本章每一拍的规则都写在下面。用纸笔也能推得所有周期数，无需知道手中电脑的型号。</p>
+
+<section id="five-stages">
+<h2>一条加载要经过哪五道工序</h2>
+<p>写作 L1 的第一条指令，要把第一个乘积从内存取到 R1。假设基址寄存器已经指向这个数组，指令和数据都能在各自允许的一拍内读到。一拍内组合逻辑处理旧输入，拍末把结果存进级间寄存器，下一拍才能在下一级使用。</p>
+<div class="scroll"><table><thead><tr><th>级</th><th>第一条加载 L1</th><th>紧随其后的加法 A1</th></tr></thead><tbody>
+<tr><th>F · IF 取指</th><td>按 PC 读 L1 的编码</td><td>按下一 PC 读 A1</td></tr>
+<tr><th>D · ID 译码</th><td>取基址、偏移、目的 R1</td><td>辨认源 S 和 R1，目的 S</td></tr>
+<tr><th>X · EX 执行</th><td>基址加偏移，算出地址</td><td>取到正确的操作数，算和</td></tr>
+<tr><th>M · MEM 访存</th><td>读出 120</td><td>把加法结果传过去</td></tr>
+<tr><th>W · WB 写回</th><td>把 120 写入 R1</td><td>把新和写入 S</td></tr>
+</tbody></table></div>
+<p>以 L1 为例，D 级解析出的目的编号要和数据一起经过 X、M，最后才交给 W。如果 W 直接用同一时刻 D 正在译码的目的编号，就可能把 120 写给后面一条指令。级间寄存器除了数据，还要携带目的、写使能、操作类别以及这个位置是否有效。</p>
+<p>把这五级看成五套可以同时工作的电路。第 1 拍 F 取 L1，第 2 拍 D 读它的基址，空出来的 F 已经可以取 A1。第 3 拍 X 计算 L1 的地址，D 检查 A1 的源，F 继续取下一条。<strong>一条指令还没完成，后面一条已经开始。</strong>但 A1 到了 X 时，能拿到 120 吗？</p>
+</section>
+
+<section id="fill-drain">
+<h2>为什么六条指令的理想时间是十拍</h2>
+<p>先把这六条换成互不依赖的指令。每级每拍接收一条，级间没有冲突。第一条占据第 1 至 5 拍，第二条占第 2 至 6 拍。第六条于第 6 拍进入 F，到第 10 拍才离开 W。沿时间轴画一条对角线就能看到这四拍从何而来。</p>
+<div class="scroll"><table class="cpu-chart" aria-label="无冲突的五级流水时空图"><thead><tr><th>指令</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th><th>7</th><th>8</th><th>9</th><th>10</th></tr></thead><tbody>
+<tr><th>I1</th><td>F</td><td>D</td><td>X</td><td>M</td><td>W</td><td colspan="5"></td></tr>
+<tr><th>I2</th><td></td><td>F</td><td>D</td><td>X</td><td>M</td><td>W</td><td colspan="4"></td></tr>
+<tr><th>I3</th><td colspan="2"></td><td>F</td><td>D</td><td>X</td><td>M</td><td>W</td><td colspan="3"></td></tr>
+<tr><th>I4</th><td colspan="3"></td><td>F</td><td>D</td><td>X</td><td>M</td><td>W</td><td colspan="2"></td></tr>
+<tr><th>I5</th><td colspan="4"></td><td>F</td><td>D</td><td>X</td><td>M</td><td>W</td><td></td></tr>
+<tr><th>I6</th><td colspan="5"></td><td>F</td><td>D</td><td>X</td><td>M</td><td>W</td></tr>
+</tbody></table></div>
+<p>把完成的指令数记为 $N\ge1$，级数为 $k\ge1$。首条要 $k$ 拍，此后每拍多完成一条，故理想周期数为 $k+N-1$。换一种算法，从第 1 拍到第 N 拍送入指令，最后一条还要 $k-1$ 拍排空。两种算法得到同一个数。不要把填充和排空的 $k-1$ 重复加两次。</p>
+<details id="pipe-speed"><summary>推导　五级流水的加速比一定趋近于五吗？</summary>
+<p>若非流水版本每条指令依次占用五个相同长度的时隙，且完全不重叠，六条共 30 个时隙。流水版本按相同长度算需 10 个，速度比为 3。对 $N$ 条，这一理想比值是 $5N/(N+4)$，当 $N$ 很大时才接近 5。</p>
+<p>再让电路的五段延迟分别为 80、100、150、120、50 ps，寄存器开销每次 30 ps。单周期版本一条花 $500+30=530$ ps。切成五级后要照顾最长的一段，周期至少 180 ps。忽略所有冲突，长流的时间比趋近 $530/180\approx2.94$。加深流水线会增加级间开销和等待风险，直接按级数估计往往过高。</p>
+</details>
+</section>
+
+<section id="pipe-lab">
+<h2>第 4 拍，120 在哪里</h2>
+<p>把指令换回 <code>L1 A1 L2 A2 L3 A3</code>。L<i>i</i> 把第 i 个乘积读到 R<i>i</i>，A<i>i</i> 计算 S 加 R<i>i</i>，写回 S。模型每拍至多新取一条、每级至多放一条。写回 W 在本拍先写寄存器，译码 D 在本拍稍后读。这是模型的约定。</p>
+<p>复位后停在第 3 拍。L1 的 X 只算出了地址。假如 A1 下一拍立即进入 X，它在第 4 拍开始就要读 120，可 L1 到第 4 拍结束才拿到数据。结果在时间上来不及，这叫<strong>数据冒险</strong>。先按“下一拍”，看 X 位置发生了什么。</p>
+<div class="lab opening cpu-lab">
+<div class="over">实验 01　逐拍摆放三次装载和三次累加</div>
+<div class="num-controls"><label>顺序<select id="pipeOrder"><option value="pairs">读一项，加一项</option><option value="early">提前装载</option></select></label><label>旁路<select id="pipeBypass"><option value="1">开启</option><option value="0">关闭</option></select></label><label>访存端口<select id="pipePort"><option value="0">指令与数据分开</option><option value="1">共用一个</option></select></label></div>
+<div class="cpu-steps" id="pipeSteps"></div>
+<div class="cpu-slots" id="pipeSlots"></div>
+<div class="scroll" id="pipeChart"></div>
+<div class="num-message" id="pipeWhy" role="status"></div>
+<div class="num-results" id="pipeData"></div>
+<small>横向是周期，竖向是程序顺序。叹号标出保持的前级。相同的 F 连着出现时，表示取指槽保留原指令。统计框给出整段的合计。</small>
+</div>
+<h3>停住谁，让谁往前走</h3>
+<p>第 3 拍末，A1 留在 D，L2 留在 F，L1 可以去 M，进入 X 的位置标成无效。第 4 拍 X 里这个无效位置叫<strong>气泡</strong>（bubble）。它以后也会流过 M、W，却不能写寄存器或内存。让有效指令在原地多等一拍叫<strong>停顿</strong>（stall）。如果连 L1 都停住，它永远到不了能产生数据的 M。</p>
+<p>开启<strong>旁路</strong>（forwarding）时，第 4 拍末读出的 120 进入 M/W 级间寄存器，第 5 拍直接送到 A1 的 X 输入。无需等它绕经寄存器文件再重新读取。L2 与 A2、L3 与 A3 各遇到一次相同的情况，所以三次各停一拍，合计 $6+4+3=13$ 拍。</p>
+<p>关掉旁路，A1 在第 5 拍要等 W 先写好，才能从 D 读到 120，第 6 拍才进入 X。以没有冲突的 10 拍为起点，每对停两拍，合计 $10+3\times2=16$ 拍。<strong>寄存器写回的时间与下一条能用的时间可以不同。</strong>两位读者画出不同的流水图时，先让他们说明各自用了哪条数据通路。</p>
+</section>
+
+<section id="forward-lab">
+<h2>两条旧指令都在写 S，旁路该选谁</h2>
+<p>刚才故意把每次加载放在使用者前面。若生产者换成加法，情况就变了。加法在 X 末已经得到数值，紧随其后的另一条加法可以在下一拍 X 开始时用它。现在把三次乘积都提前读好，让 A1、A2、A3 紧挨着进入 X。</p>
+<p>A3 要用 S 时，A1 的 120 可能刚到 W，A2 的 127 正经过 M。两个目的编号都等于 S。两个值都是真实执行的结果。若旁路先找到 120 就停，A3 会算出 121，恰好漏掉第二项。</p>
+<div class="lab cpu-lab">
+<div class="over">实验 02　替 A3 挑出正确的源操作数</div>
+<div class="num-controls"><label>较近的写入<select id="fwNear"><option value="sum">S ← 127，X 已算完</option><option value="load">S ← 127，加载未完成</option><option value="other">改写另一个寄存器</option></select></label><button id="fwReset">复位</button></div>
+<div class="cpu-stage" id="fwButtons"><button data-fw="file">沿用旧值 0</button><button data-fw="old">转发 120</button><button data-fw="near">转发 127</button><button data-fw="wait">等一拍</button></div>
+<div class="cpu-mono" id="fwPath"></div><div class="num-message" id="fwWhy" role="status"></div>
+<small>假设 A3 已经从 D 带来旧值 0，本次只决定它的 X 输入。另一操作数恒为 1。较远的一条指令始终要写 S=120。</small>
+</div>
+<p>先找程序顺序中排在读者之前、最后一次写这个名字的有效指令，再判断那条指令能否及时给出值。切换到“加载未完成”，最近的写者已经确定为新加载。即使旧的 120 伸手可得，也只能等。若较近的指令改写别的寄存器，才轮到 120。</p>
+<details id="bypass-proof"><summary>证明　怎样从时间轴直接求出最少的等待拍数？</summary>
+<p>把生产者进入 X 的时刻定为 0，生产者结果可送到使用者 X 输入的最早时刻为 $L$。忽略其他阻碍，若使用者原本在 $d$ 拍以后进入 X，插入 $s$ 个空位后必须满足 $d+s\ge L$，因此 $s_{\min}=\max(0,L-d)$。这里时间均按整拍取值。</p>
+<p>带旁路的普通加法 $L=1$，紧邻使用者的 $d=1$，无需停顿。加载 $L=2$，同样的间距需要 1 拍。无旁路时生产者在 X 后第二拍进入 W，使用者同拍在 D 读，下一拍进 X，相当于 $L=3$。若两条源依赖同时阻塞，取满足所有约束的最大等待，不能把两段重叠的时间简单相加。</p>
+</details>
+<p>真实比较电路还要检查生产者有效、确实写寄存器、读者确实需要那个字段。以第七章的 LW 为例，高十二位表示偏移，其中五位即便恰与其他目的编号相同，也没有第二个源需要等待。RISC-V 的 x0 永远为零，写向它的指令不制造新的寄存器值。</p>
+</section>
+
+<section id="load-scheduling">
+<h2>只移动加载，能否省掉全部三次停顿</h2>
+<p>画出必须保持的箭头。L1、L2、L3 各指向使用自己结果的 A1、A2、A3。另外 A1 指向 A2，A2 指向 A3，因为它们都要读上一次的和。没有从 A1 指向 L2 的箭头。可以先把 L2 放到 A1 前面，恰好占用原来空着的 X 时隙。</p>
+<div class="cpu-flow" role="img" aria-label="从 L1 A1 L2 A2 L3 A3 改为 L1 L2 A1 L3 A2 A3"><span>原顺序<b>L1 A1 L2<br>A2 L3 A3</b></span><i>→</i><span>提前装载<b>L1 L2 A1<br>L3 A2 A3</b></span></div>
+<p>在<a href="#pipe-lab">实验 01</a>中开启旁路，选“提前装载”和分离端口。三条加载到使用者的距离分别为 2、3、2。最后两条加法虽紧邻，却可以从 X 后的寄存器转发。六条指令全程没有空等，第十拍完成。没有改变加法分组，累加顺序仍是 120、7、1。</p>
+<h3>证明移动没有改变结果</h3>
+<p>假设三个读地址有效、读取无副作用、内容在这段程序里不变，三个临时寄存器互不重叠，且没有会被提前暴露的故障。每条 L 只定义自己的临时量。把它向前移动而不跨过基址的定义，仍读到相同的值。A1 前 S=0，若 A<i>i</i> 前 S 已经等于前 $i-1$ 个乘积的和，这次仍读到第 i 个乘积并加上。归纳到 A3 即得 128。</p>
+<p>去掉一个条件试试。若三个加载都写 R1，那么把 L2 提到 A1 之前会把 120 覆盖成 7。若加载的是会随读取而清空的设备状态，或者之前有一条可能写同一地址的存储，也不能直接移动。让值同时存活需要更多寄存器，寄存器不够时可能多出栈上的存取。</p>
+</section>

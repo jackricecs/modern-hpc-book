@@ -29,7 +29,7 @@ jobs:
         run: |
           node tools/build.cjs
           git diff --exit-code -- index.html
-          node tools/test.cjs --browser
+          node tools/test.cjs --browser --native build/ooo
           node tools/standalone.cjs
       - name: Exercise offline reader in Chrome
         run: |

@@ -1,0 +1,101 @@
+<header class="hero">
+<div class="eyebrow"><b>CHAPTER 06</b><i></i>第二篇 · CPU 是如何真正执行程序的</div>
+<h1>数字电路与算术逻辑单元</h1>
+<p>把“茶”的分数从 127 加到 128，二进制写法从 01111111 变成 10000000。八盏灯都得换状态。最左边那盏灯要等右边七列依次传完进位，才能知道自己该不该亮吗？</p>
+<div class="meta"><span>11 节</span><span>4 个交互实验</span><a href="#prefix-lab">追踪进位</a><a href="#code06">附录 · 代码逐行解读 →</a></div>
+</header>
+<p>第一篇问每一步存下的数对不对。这一篇固定参考答案 $10\times12+7\times1+1\times1=128$，改问每一步<strong>何时</strong>能用前一步的结果。先看一条指令内部的并行，再看指令之间的并行。到<a href="#cpu-lab">篇末工程</a>，可以逐拍检查处理器怎样算出两个候选答案，又怎样丢掉先算完的那个。</p>
+<p>需要<a href="#gates">第一章的全加器</a>和<a href="#ch04">第四章的按位运算</a>。前八节只用纸笔和网页。约定位号从右向左自 0 开始，逻辑值只有 0 和 1。开篇的 128 按无符号数读，真正累计有符号分数时仍要给它足够的位宽。</p>
+
+<section id="clock-lab">
+<h2>电路什么时候能交出答案</h2>
+<p>先把纸上的加号画成一个盒子。左边两个寄存器保存 127 和 1，中间的逻辑门把两个位串变成和，右边另一个寄存器收下 128。输入刚换时，各条线路上的电压不会同时改变。若趁输出还在变化时去读，甚至可能读到既非旧和也非新和的位串。</p>
+<div class="cpu-flow" role="img" aria-label="时钟沿发出旧值，经过组合逻辑，在下一个时钟沿收下新值"><span>源寄存器<b>127，1</b></span><i>→</i><span>组合逻辑<b>加法器</b></span><i>→</i><span>目标寄存器<b>128</b></span></div>
+<p><strong>组合逻辑</strong>在输入稳定足够久之后，输出由当前输入决定。把 127 和 1 送进同一个加法器，昨天算过什么不影响答案。<strong>时序逻辑</strong>还保存状态。累加器能记住上次的 127，正因为反馈路径上有寄存器。设时钟上升沿后保存的值为 $s_t$，送入本轮乘积 $p_t$，则下一个上升沿采样 $s_{t+1}=s_t+p_t$。两个下标隔着一次采样。</p>
+<h3>一拍要留多长</h3>
+<p>用同一时钟驱动收发两端，暂时忽略偏斜和抖动。从上升沿起，源寄存器最迟用 30 ps 把稳定值送到输出。组合路径最坏要 300 ps。目标寄存器要求数据提前 20 ps 稳定，称为<strong>建立时间</strong>。1 ps 是 $10^{-12}$ 秒。于是时钟周期至少要留 $30+300+20=350$ ps。</p>
+$$T\ge t_{\mathrm{cq,max}}+t_{\mathrm{logic,max}}+t_{\mathrm{setup}}.$$
+<p>把 300 ps 分成 130 和 170 两段，中间插一个同规格寄存器。每段都收一次 50 ps 的寄存器开销，同一个时钟要照顾较慢的那段。现在每拍只要 220 ps。先猜一猜，第一份答案会更早到吗？</p>
+<div class="lab opening cpu-lab">
+<div class="over">实验 01　同一条路径，中间加一道寄存器</div>
+<div class="num-controls"><label>两段逻辑延迟<select id="clkSplit"><option value="130">130 + 170 ps</option><option value="150">150 + 150 ps</option><option value="270">270 + 30 ps</option></select></label><button id="clkReset">复位</button></div>
+<label class="num-slider">独立输入 <output id="clkN"></output> 组<input type="range" id="clkCount" min="1" max="16" value="8" aria-label="独立输入组数"></label>
+<div id="clkBars" class="cpu-bars"></div>
+<div id="clkData" class="num-results"></div><div id="clkWhy" class="num-message" role="status"></div>
+<small>横条共用一条时间轴。深色段到第一份输出，浅色段到最后一份。延迟取教学假设值。</small>
+</div>
+<p>一组输入经过两拍才到终点，花 $2\times220=440$ ps，比原来慢 90 ps。八组互不依赖的输入可以一拍送一组。第一组花两拍，再过七拍收到余下七组，一共 $9\times220=1980$ ps，短于原来的 $8\times350=2800$ ps。若每组都要等上一组的和反馈回来，就无法按这个节奏投料。<a href="#pipe-time">第八章</a>会把这笔账算到整段程序。</p>
+<details id="hold-constraint"><summary>推导　把时钟调慢，能修好所有采样错误吗？</summary>
+<p>还有一个方向。时钟沿刚过，目标寄存器还要保留旧输入一小段时间，称为<strong>保持时间</strong>。新一轮最快到达的变化不能过早破坏它。用最小污染延迟表示输入变化后输出最早可能开始变化的时刻，仍按零偏斜计算，有</p>
+$$t_{\mathrm{cq,min}}+t_{\mathrm{logic,min}}\ge t_{\mathrm{hold}}.$$
+<p>若左边为 $8+12=20$ ps，右边为 25 ps，还差 5 ps。两个事件都从同一时钟沿起算，延长下一拍毫无帮助。设计者可以在过快的路径上增加延迟，再复核最长路径的建立约束。实际还要为时钟偏斜、工艺、电压和温度留余量。对照 <a href="https://computationstructures.org/notes/sequential_logic/notes.html">MIT 的时序逻辑讲义</a>，分别在时间轴上标出最早变化和最晚稳定的位置。</p></details>
+</section>
+
+<section id="carry-functions">
+<h2>一位加法器只有三种进位行为</h2>
+<p>把 127 和 1 从低位写起。第 0 位是 $1+1$，产生进位。第 1 位是 $1+0$，如果进来 1 就送出 1，进来 0 就送出 0。第 7 位是 $0+0$，即使收到进位也不再往外送。还不知道输入进位时，每一位其实已经知道自己会做哪一件事。</p>
+<p>记第 $i$ 位的两个输入为 $a_i,b_i$，进入该位的是 $c_i$，离开的是 $c_{i+1}$。用 $\land,\lor,\oplus$ 表示与、或、异或。定义生成位 $g_i=a_i\land b_i$ 和传播位 $p_i=a_i\oplus b_i$。全加器的两条输出线分别给出</p>
+$$s_i=p_i\oplus c_i,\qquad c_{i+1}=g_i\lor(p_i\land c_i).$$
+<div class="scroll"><table><thead><tr><th>输入 $a_i b_i$</th><th>$(g_i,p_i)$</th><th>$c_i=0$ 的进位出</th><th>$c_i=1$ 的进位出</th><th>行为</th></tr></thead><tbody>
+<tr><td>00</td><td>00</td><td>0</td><td>0</td><td>K，清除</td></tr>
+<tr><td>01 或 10</td><td>01</td><td>0</td><td>1</td><td>P，传递</td></tr>
+<tr><td>11</td><td>10</td><td>1</td><td>1</td><td>G，生成</td></tr>
+</tbody></table></div>
+<p>沿用<a href="#lab">第一章逐位进位实验</a>，记住等式 $a_i+b_i+c_i=s_i+2c_{i+1}$。左边最大的值为 3，右边用最低位和高一位刚好装下。第一章依次算 $c_1,c_2,\ldots$。若有 64 位，串联电路的最长进位路径会随位数线性增长。现在把每一位写成一个小函数 $f_i(c)=g_i\lor(p_i\land c)$。我们可以先把函数接起来，最后再把 $c_0$ 传进去。</p>
+</section>
+
+<section id="lookahead">
+<h2>超前进位怎样跳过中间的等待</h2>
+<p>先算最低两位。第 1 位收到第 0 位送来的 $g_0\lor(p_0\land c_0)$。把它代进第 1 位的式子，利用与对或的分配律，得到</p>
+$$c_2=\underbrace{g_1\lor(p_1\land g_0)}_{G_{1:0}}\lor\big(\underbrace{p_1\land p_0}_{P_{1:0}}\land c_0\big).$$
+<p>127 加 1 的低两位是 P 接在 G 之后。低位必定生成，上一位必定传递，合起来 $G_{1:0}=1,P_{1:0}=0$。所以 $c_2$ 一定为 1。与此同时，第 3、2 位也可以合成一对，它们都是 P，合起来仍是 P。第二轮把两个组接起来就能得到 $c_4$。</p>
+<h3>用同一条规则合并任意长的两段</h3>
+<p>高段 $H$ 接受低段 $L$ 的输出，记 $H\circ L$ 为从低到高依次通过两段。每段只保留一对位 $(G,P)$，仍用上一行的代入法。</p>
+$$H\circ L=\left(G_H\lor(P_H\land G_L),\ P_H\land P_L\right).$$
+<p>若高段自己生成，低段的动作就无关紧要。若高段只传递，低段说了算。若高段清除，输出是 0。这条规则只需相邻两段的摘要，合成后的摘要仍能用相同的电路继续合并。<strong>超前进位</strong>的关键就在这里。已经知道高段的行为，便能与低段并行准备。</p>
+<details id="gp-proof"><summary>证明　为什么可以改括号，却不能交换高低位？</summary>
+<p>表中三对合法的 $(G,P)$ 分别唯一表示常数 0、恒等函数和常数 1，复合后仍为其中之一。对任意输入 $c$，$(H\circ M)\circ L$ 与 $H\circ(M\circ L)$ 作用后都得到 $H(M(L(c)))$。由表示的唯一性，两边的位对也相等。单位元是 $(0,1)$，因为它原样转发输入。</p>
+<p>取高段 K 和低段 G。低段生成的 1 遇到高段 K 后变成 0。交换顺序，最后遇到的是 G，输出变成 1。可见结合律允许改变计算次序，交换律却不成立。读到<a href="#ch03">第三章的浮点归约</a>时见过另一种情形，浮点加法连改变括号也可能改变答案。</p>
+</details>
+<p>如果只求整串的最终进位，一棵归约树就够。可要算每个 $s_i$，还得知道所有较低位对 $c_i$ 的影响。按从低位开始的顺序，长度为 1、2、3 直到整串的每一段都叫一个<strong>前缀</strong>。一次算出全部前缀，这个任务也叫扫描。</p>
+</section>
+
+<section id="prefix-lab">
+<h2>在三层网络里找到第七位的进位</h2>
+<p>对八列同时操作。第一轮，每列向右取相距 1 位的摘要合并。第二轮取相距 2 位的上一层摘要，第三轮相距 4 位。越过右边界的列直接保留。选中末行的第 6 列，沿标出的两格向上一层倒推。为什么找第 6 列？第 7 位求和时用的是<strong>第 6 位送出</strong>的 $c_7$。</p>
+<div class="lab cpu-lab">
+<div class="over">实验 02　点选任一格，查看它覆盖的位段</div>
+<label class="num-slider">A <output id="gpAv"></output><input id="gpA" type="range" min="0" max="255" value="127" aria-label="加数 A"></label>
+<label class="num-slider">B <output id="gpBv"></output><input id="gpB" type="range" min="0" max="255" value="1" aria-label="加数 B"></label>
+<div class="num-controls"><label>进位入<select id="gpCin"><option>0</option><option>1</option></select></label><button id="gpPass">全程传递</button><button id="gpReset">复位</button></div>
+<div id="gpGrid" class="gp-grid"></div>
+<small>G 生成，P 传递，K 清除。实色格为选中项，描边格为它在上一层的输入。</small>
+<div id="gpWhy" class="num-message" role="status"></div><div class="num-results" id="gpData"></div>
+</div>
+<p>复位后，第 6 列依次覆盖 $[6:6],[6:5],[6:3],[6:0]$。最后一步把高段 $[6:3]$ 的 P 和低段 $[2:0]$ 的 G 合并，得到 G。于是 $c_7=1$，$p_7=0$，最高和位为 1。第 7 列自身却是 K，得到 $c_8=0$。看错一列，就会把最高和位与最终进位混在一起。</p>
+<p>选“全程传递”，输入变为 255、0 和初始进位 1。每格都是 P，没有一格是 G。最终第 9 位却是 1，因为整条路径都让 $c_0$ 通过了。把初始进位拨回 0，所有摘要保持原样，结果变为 255。</p>
+<details id="gp-cost"><summary>推导　64 位只用六层，要付出多少合并单元？</summary>
+<p>第 0 层每格覆盖一个位置。假定第 $k$ 层第 $i$ 格覆盖从 $\max(0,i-2^k+1)$ 到 $i$ 的区间。向低位偏移 $2^k$ 找到的另一格恰好接在这段的低端。合并后覆盖长度翻倍，碰到第 0 位就停下。这给出归纳步骤。经过 $\lceil\log_2 n\rceil$ 轮，每一格都覆盖到第 0 位。</p>
+<p>对 $n=2^m$，步距 $2^k$ 那层有 $n-2^k$ 个合并点。把等比数列求和，得到</p>
+$$\sum_{k=0}^{m-1}(n-2^k)=nm-(2^m-1)=n\log_2n-n+1.$$
+<p>8 位用 $7+6+4=17$ 个，64 位用 $384-63=321$ 个。这里数的是这种稠密前缀网络的逻辑合并点，未计初始 P、G、末端异或、缓冲器与布线。六层合并不等于六个门延迟，更不等于六拍。长线、扇出和布线拥挤会改变关键路径。<a href="https://computationstructures.org/notes/tradeoffs/notes.html">Computation Structures 的设计取舍</a>展示了另一种分层构造。</p>
+</details>
+</section>
+
+<section id="alu-lab">
+<h2>让同一个加法器做减法和比较</h2>
+<p>假设处理器要决定“茶”是否超过“水”。对于 128 和 100，计算差值 28 很方便。但只看差值最高位，能判断任意两个有符号数的大小吗？用 8 位补码试算 $-128-1$。数学结果是 −129，留下的低八位却是 01111111。</p>
+<p>在模 $2^8$ 下，逐位取反得到 $\overline B=255-B$。所以 $A+\overline B+1=A-B+256$。让一根控制线 $u$ 同时驱动 B 侧的八个异或门和最低位进位输入，$u=0$ 做加法，$u=1$ 做减法。与、或、异或等逻辑结果可以从别的线路送来，由多路选择器按操作码选出一路。这就是一个小型<strong>算术逻辑单元</strong>（ALU）。</p>
+<div class="lab cpu-lab">
+<div class="over">实验 03　给同一位串换一种比较规则</div>
+<label class="num-slider">A <output id="aluAv"></output><input id="aluA" type="range" min="0" max="255" value="128" aria-label="操作数 A 的无符号位串值"></label>
+<label class="num-slider">B <output id="aluBv"></output><input id="aluB" type="range" min="0" max="255" value="1" aria-label="操作数 B 的无符号位串值"></label>
+<div class="num-controls"><label>操作<select id="aluOp"><option value="sub">A − B</option><option value="add">A + B</option></select></label><button id="aluTie">相等</button><button id="aluReset">复位</button></div>
+<div id="aluPath" class="cpu-mono"></div><div class="num-results" id="aluData"></div><div class="num-message" id="aluWhy" role="status"></div>
+<small>C 直接取加法器进位出。N 为结果最高位，Z 表示全零，V 表示补码溢出。</small>
+</div>
+<p>复位时加法器收到 $128+254+1=383$，故 $C=1$，低八位是 127，$N=0$。无符号减法若 $A\ge B$，上式的完整和至少是 256，恰好有进位。于是 $A&lt;B$ 的无符号条件是 $\neg C$。注意 x86 的 SUB 把借位写进 CF，极性与这里的 C 相反。</p>
+<p>按补码读，$-128&lt;1$ 应当成立。此时 $V=c_7\oplus c_8=1$，用 $N\oplus V=1$ 修正符号就得到了正确答案。再点“相等”。Z 变成 1，两种严格小于都不成立。回到开篇，若把 128 误当成有符号八位的 −128，比较器会忠实地给出错误的选词。应先选能表示两个分数的类型。</p>
+<details id="alu-signed"><summary>证明　为什么溢出时恰好要把符号翻转一次？</summary>
+<p>两数都在 $[-128,127]$，精确差在 $[-255,255]$。落在可表示范围内时，结果最高位就是差的符号。正向溢出时精确差在 $[128,255]$，低八位全都以 1 开头。负向溢出时差在 $[-255,-129]$，加 256 后落在 $[1,127]$，全都以 0 开头。所以只在溢出时翻转 N，恰好恢复精确差的符号。V 的进位判据可回看<a href="#flags">第一章的符号位分析</a>。</p></details>
+</section>

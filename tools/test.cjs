@@ -140,6 +140,7 @@ for(const [i,want] of [[8,30],[40,62]]){
  const x=initial.slice();x[i]=32;
  assert.equal(sim(x,6).lost,want);
 }
+require('../tests/cpu.cjs');
 const html=read('index.html');
 const {pixelFrames,scanFrames,stackFrames}=vm.runInNewContext(
   read('assets/assembly.js')+'\n({pixelFrames,scanFrames,stackFrames})');

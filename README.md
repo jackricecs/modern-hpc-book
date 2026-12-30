@@ -6,7 +6,9 @@
 
 第一次读，先打开[打分实验](index.html#score-lab)。给“我喝了一杯___”选词，“水”得 100 分，“茶”得 10 × 12 + 7 × 1 + 1 × 1 = 128 分。把存分数的格子从 16 位缩到 8 位，为什么反而选了“水”？先在纸上算到 127，再加 1。第一章的手算和网页实验无需编译器，完整推导可以展开阅读。
 
-[全书导读](index.html#book-path)串起第一篇的五个问题。到[篇末工程](index.html#micro-lab)，把 64 个权重从 128 字节压到 34 字节，检查哪些输入会改变选词。这一篇验证数值与存储量，未测量推理速度。
+[全书导读](index.html#book-path)串起前两篇的学习路线。到[第一篇工程](index.html#micro-lab)，把 64 个权重从 128 字节压到 34 字节，检查哪些输入会改变选词。这一篇验证数值与存储量，未测量推理速度。
+
+[第二篇](index.html#ch06)把正确答案固定在 128 分，追问前一次加法没算完时，CPU 能否先算下一项乘积。可以直接打开[篇末的乱序 CPU 模拟器](index.html#cpu-lab)，从第 7 拍走到第 11 拍，检查输出寄存器里那份 100 分为什么会被撤回。再看第 15 拍，哪一次写入最终交给了程序？
 
 | 已开放章节 | 动手实验 |
 | --- | --- |
@@ -18,12 +20,17 @@
 | [03 数值误差与稳定性](index.html#ch03) | 重排归约树、比较路程差、单步追踪 Kahan、分析方差、[一亿项求和](index.html#many-lab) |
 | [04 位运算与高性能整数算法](index.html#ch04) | 位图调度、归约进位、SWAR 计数、RGB565、常数除法、[日志压缩](index.html#varint-lab) |
 | [05 低精度数值格式](index.html#ch05) | 主权重、格式比较、损失缩放、点积、FP8 与 FP4 编码、整数零点、[篇末工程 · 低精度模拟器](index.html#micro-lab) |
+| [06 数字电路与算术逻辑单元](index.html#ch06) | 调整时钟周期、[追踪并行进位](index.html#prefix-lab)、核对比较标志、压缩 Booth 部分积 |
+| [07 指令集体系结构 ISA](index.html#ch07) | 对照三种指令编码、[拆解 RV32IM 指令](index.html#rv-lab)、计算有效地址、逐步跟踪四种调用约定 |
+| [08 指令流水线](index.html#ch08) | [单步运行五级流水线](index.html#pipe-lab)、选择转发路径、冲刷误取指令、比较 CPI 与用时 |
+| [09 乱序执行与指令级并行](index.html#ch09) | 寄存器重命名、端口争用、[顺序与乱序发射](index.html#issue-lab)、复查九对计时样本 |
+| [10 分支预测与无分支编程](index.html#ch10) | 两位计数器、全局历史与别名、TAGE 查表、分支成本、[篇末工程 · 乱序 CPU 模拟器](index.html#cpu-lab) |
 
 只想阅读，下载 `modern-hpc-book.html` 后双击打开。需要编译实验，下载完整 ZIP 并解压，双击其中的 [index.html](index.html)。两种方式都无需服务、网络或 Node。用 Ctrl+K 搜索正文与代码。字号、主题与分章阅读位置使用浏览器本地存储，禁用存储或更改路径可能无法续读。
 
-已开放的八章均有代码附录。点击代码块旁的「逐行解读」，或从章首进入。可按函数跳转、点击行号定位、切换「只看代码」，也可用「回到原文」对照完整程序。Ctrl+K 同时搜索解读。
+已开放的十个主章和三个汇编实战章均有代码附录。点击代码块旁的「逐行解读」，或从章首进入。可按函数跳转、点击行号定位、切换「只看代码」，也可用「回到原文」对照完整程序。Ctrl+K 同时搜索解读。
 
-第六章起和数学附录目前提供提纲。参阅 [全书大纲](docs/OUTLINE.md) 和 [编写指南](docs/GUIDE.md)。
+第 11 章起和数学附录目前提供提纲。参阅 [全书大纲](docs/OUTLINE.md) 和 [编写指南](docs/GUIDE.md)。
 
 ## 第一篇的汇编实战
 
@@ -97,6 +104,41 @@ Linux 可将 zig c++ 换成 g++，运行 ./float32.exe。MSVC 使用 /std:c++20 
 
 [低精度模拟器](index.html#micro-lab) 以 64 个输入对照缩放、误差与数据大小，支持导出 CSV。格式与运算采用章内说明的软件模型，未测量 GPU 性能。
 
+## 第二篇的六个原生实验
+
+下面的命令在项目根目录的 Windows x64 PowerShell 中运行。第七章的解码器还会调用实际编译的 `step`，需一起链接两个源文件。使用 Linux 和 GCC 时，参阅各章相应的命令。六个可执行程序也已加入 CMake 与 CTest。
+
+    zig c++ -std=c++20 -O2 -Wall -Wextra examples/circuits.cpp -o circuits.exe
+    .\circuits.exe
+    zig c++ -std=c++20 -O2 -Wall -Wextra examples/decode.cpp examples/step.cpp -o decode.exe
+    .\decode.exe
+    zig c++ -std=c++20 -O2 -Wall -Wextra examples/pipeline.cpp -o pipeline.exe
+    .\pipeline.exe
+    zig c++ -std=c++20 -O2 -Wall -Wextra -fno-unroll-loops -fno-vectorize -fno-slp-vectorize examples/chains.cpp -o chains.exe
+    .\chains.exe
+    zig c++ -std=c++20 -O2 -Wall -Wextra examples/predict.cpp -o predict.exe
+    .\predict.exe
+    zig c++ -std=c++20 -O2 -Wall -Wextra examples/ooo.cpp -o ooo.exe
+    .\ooo.exe
+
+| 程序 | 阅读和核对 |
+| --- | --- |
+| [circuits.cpp](examples/circuits.cpp) | [穷举记录](results/circuits.txt)覆盖八位加法和带符号乘法，逐项核对[前缀合并与部分积](index.html#code06) |
+| [decode.cpp](examples/decode.cpp) 与 [step.cpp](examples/step.cpp) | 比较[解码结果](results/decode.txt)和 [x86-64](results/stepx.s)、[AArch64](results/stepa.s)、[RV64](results/stepr.s) 三段汇编。后两个目标只作交叉编译 |
+| [pipeline.cpp](examples/pipeline.cpp) | 把[四组时序](results/pipeline.txt)与[流水线实验](index.html#pipe-lab)中的顺序、旁路和端口设置对应起来 |
+| [chains.cpp](examples/chains.cpp) | 对照[标量循环](results/chains.s)与[九对计时](results/chains.txt)，在[原始样本图](index.html#chains-measure)切换单对样本和中位数 |
+| [predict.cpp](examples/predict.cpp) | [四组方向串](results/predict.txt)比较按地址和按历史异或查表的错判次数，另读[条件移动](results/best.s) |
+| [ooo.cpp](examples/ooo.cpp) | [默认轨迹](results/ooo.txt)记录两次 I9，在[逐行解读](index.html#ooo-dispatch)检查它们分别绑定哪个源。程序还会核验 576 组配置 |
+
+本篇沿用第一篇的 Windows x64 主机和 Zig 工具链。第九章的标量实验实际计时，每种写法各预热两次，每次更新 4,194,304 项，按交替顺序采集九对样本。两列中位数分别为 3,437,900 ns 和 892,900 ns。没有绑核或锁定频率。这个比值只描述这组程序在本次测量中的表现。第八至十章时序图里的拍数都由各自的教学模型算出。
+
+在完整项目中，编译好 `ooo` 后可按[第十章的复现步骤](index.html#core-compare)，用 Node.js 20+ 把 C++ 的 576 组轨迹与阅读器的 JavaScript 模型逐行对照。在 Windows 上运行第一行，在 Linux 或 WSL 中运行第二行。若使用 CMake，请改为构建目录中实际生成的可执行文件路径。
+
+    node tests/cpu.cjs --native ooo.exe
+    node tests/cpu.cjs --native ./ooo
+
+默认运行 `ooo` 只打印一份轨迹。加 `--all` 以后每组配置都会打印。对照脚本检查 5,340 个动态实例的编号、分配、发射、完成、提交和撤销拍号，并比较每组的总周期和最终得分。
+
 ## 编辑与验证
 
 修改 chapters、docs、examples 与 results 后，用 Node.js 20+ 生成离线页面。不要手改生成的 index.html。修改示例需重新编译运行并更新结果。
@@ -106,7 +148,7 @@ Linux 可将 zig c++ 换成 g++，运行 ./float32.exe。MSVC 使用 /std:c++20 
     node tools/standalone.cjs
     node tools/test.cjs --browser
 
-最后一条生成本地 test-reader.html。在现代浏览器打开，标题应变为 TEST_PASS。临时测试页面不入库。测试覆盖位运算、浮点边界、控件、搜索、目录、跨章导览、附录行号和正文回跳。样式与交互脚本在 assets/。KaTeX 0.16.22 静态资源和构建脚本位于 assets/katex，详见 [MIT 许可](assets/katex/LICENSE)。构建工具会预渲染公式，阅读时只需 CSS 和字体。
+最后一条生成本地 test-reader.html。在现代浏览器打开，标题应变为 TEST_PASS。临时测试页面不入库。测试覆盖位运算、浮点边界、控件、搜索、目录、跨章导览、附录行号和正文回跳。[第二篇的模型测试](tests/cpu.cjs)还会核对指令字段、流水线停顿、预测器状态和 576 组配置的发射与提交约束。样式与交互脚本在 assets/。KaTeX 0.16.22 静态资源和构建脚本位于 assets/katex，详见 [MIT 许可](assets/katex/LICENSE)。构建工具会预渲染公式，阅读时只需 CSS 和字体。
 
 逐行说明保存在 `chapters/*-code.md`。一级标题依次写正文代码块的 id 和分组名，二级标题写全书唯一的跳转锚点和小节名。用 `> ` 引出例子，再按「原行号 空格 解释」逐行编写。构建时从正文代码块和 `tools/commands.cjs` 取原文，并校验每个非空行是否按顺序恰好出现一次。修改源码后请同步核对解释与单步实验的行号。
 

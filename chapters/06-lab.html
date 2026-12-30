@@ -1,0 +1,100 @@
+<section id="booth-lab">
+<h2>为什么乘 12 会出现一行负数</h2>
+<p>重算“茶”的第一项。按小学竖式，$12=8+4$，所以 $10\times12=80+40$。还可以写成 $12=16-4$，于是同一个乘积等于 $160-40$。两种写法这次都要两项。换成 63，按位展开要六项，写成 $64-1$ 就只剩两项。能否从位串直接看出应当加还是减？</p>
+<h3>在连续的 1 的两端做记号</h3>
+<p>从第 $l$ 位到第 $h$ 位连续为 1，权重和为 $2^{h+1}-2^l$。在 1 串刚开始时减去一份，在离开 1 串时加回一份更大的。令乘数最低位右边补 $b_{-1}=0$，逐位用 $b_{i-1}-b_i$ 作系数。这是 Booth 重编码的出发点。对于补码负数，最上面的 1 串一直延伸，不再额外添一个正的高位。</p>
+<p>把相邻两项合成一个基 4 的数字。第 $j$ 组读三位 $b_{2j+1},b_{2j},b_{2j-1}$，组与组重叠一位。低位那项权重为 $4^j$，高位是它的两倍。因此</p>
+$$d_j=(b_{2j-1}-b_{2j})+2(b_{2j}-b_{2j+1})=b_{2j-1}+b_{2j}-2b_{2j+1}.$$
+<div class="scroll"><table><thead><tr><th>三位窗口</th><th>000</th><th>001</th><th>010</th><th>011</th><th>100</th><th>101</th><th>110</th><th>111</th></tr></thead><tbody>
+<tr><th>$d_j$</th><td>0</td><td>1</td><td>1</td><td>2</td><td>−2</td><td>−1</td><td>−1</td><td>0</td></tr>
+</tbody></table></div>
+<p>把 $12=00001100_2$ 的右侧补 0，从低到高取到 000、110、001、000。查表得到 $0,-1,1,0$。乘以 $4^j$ 后相加，确实是 $0-4+16+0=12$。硬件只需在 0、$\pm A$ 和 $\pm2A$ 中选择，再把每行左移偶数位。</p>
+<div class="lab cpu-lab">
+<div class="over">实验 04　从三位窗口到两行部分积</div>
+<label class="num-slider">被乘数 <output id="boothAv"></output><input id="boothA" type="range" min="-128" max="127" value="10" aria-label="被乘数"></label>
+<label class="num-slider">乘数 <output id="boothBv"></output><input id="boothB" type="range" min="-128" max="127" value="12" aria-label="乘数"></label>
+<div class="num-controls"><button id="boothEdge">两个 −128</button><button id="boothOnes">乘 63</button><button id="boothReset">复位</button></div>
+<div id="boothInput" class="cpu-mono"></div>
+<div class="scroll"><table><thead><tr><th>组 j</th><th>窗口</th><th>系数</th><th>移位后部分积</th><th>低 16 位</th></tr></thead><tbody id="boothRows"></tbody></table></div>
+<div class="cpu-layers" id="boothTree"></div>
+<div class="num-message" id="boothWhy" role="status"></div>
+<small>各层按十六进制列出全部行，行和只保留低 16 位。下一节解释为何每层少一行。</small>
+</div>
+<details id="booth-proof"><summary>证明　四个数字为什么能表达全部 256 个有符号乘数？</summary>
+<p>先不合并。对 $n$ 位补码，将含 $b_{i-1}$ 的和换成下标 $k=i-1$。右侧补的那位为 0，所以</p>
+$$\begin{aligned}
+\sum_{i=0}^{n-1}(b_{i-1}-b_i)2^i
+&=\sum_{k=0}^{n-2}b_k2^{k+1}-\sum_{k=0}^{n-1}b_k2^k\\
+&=\sum_{k=0}^{n-2}b_k2^k-b_{n-1}2^{n-1}.
+\end{aligned}$$
+<p>这正是补码的定义。对偶数位宽，把左边两两分组便得到 $\sum_j d_j4^j$。奇数位宽可先复制一位符号位。若原始输入为无符号，则先在高处补 0 以表达正值，再补到合适的偶数位宽。否则无符号 255 会被当成 −1。</p>
+</details>
+<p>点“两个 −128”。最高组是 100，给出 $-2\times(-128)=256$，再乘 $4^3$ 得 16,384。若在八位内先求 $-(-128)$，结果就已经错了。生成正负两倍时要留够中间位宽。本章程序用至少 32 位的 int 计算部分积，最后取 16 位。实际电路也可以用取反和另放的校正位表达负行。</p>
+</section>
+
+<section id="wallace">
+<h2>Wallace 树怎样把四行压成两行</h2>
+<p>竖式的第二个问题是加几次。假设这一列有三个 1，普通竖式写下一个 1，向左进一个 1。现在把送往左边的进位先记在另一张纸上，暂时不加进左列。这样本轮所有列都能独立完成。</p>
+<p>试着同时加 $X=7,Y=3,Z=5$。二进制为 0111、0011、0101。最低列的三个 1 产生一个和位和一个进位，另外两列各有两个 1，只产生进位。逐列异或得 0001，把多数为 1 的列标出来得 0111，左移一位是 1110。最后 $1+14=15$，恰好是三个原数的和。</p>
+$$S=X\oplus Y\oplus Z,\quad C=((X\land Y)\lor((X\oplus Y)\land Z))\ll1.$$
+<p>这叫<strong>进位保存加法</strong>（carry-save addition，CSA）。每列是一个全加器，把三个同权输入变成一个同权位和一个两倍权位，也叫 3∶2 压缩器。C 已经左移，最后相加时不要再移一次。</p>
+<details id="wallace-invariant"><summary>证明　压缩负的部分积，扔掉第 17 位会出错吗？</summary>
+<p>逐列写出 $x_i+y_i+z_i=s_i+2m_i$，$m_i$ 是该列的多数位。两边乘 $2^i$ 后相加就有 $X+Y+Z=S+C$。若只留 $w$ 位，等式变成模 $2^w$ 的同余。每次压缩都保持行和的余数，负数用同余的无符号位串代替也成立。</p>
+<p>八位补码乘积最小为 $-128\times127=-16256$，最大为 $(-128)^2=16384$，都落在有符号 16 位内。最终余数按补码解读能唯一还原精确乘积。若继续累加许多乘积，必须重新证明范围。只保留低半而想恢复溢出去的高半就不行了。</p>
+</details>
+<p>回到<a href="#booth-lab">四行部分积</a>。−40 的 16 位编码是 FFD8，160 是 00A0。第一轮将 0000、FFD8、00A0 压为 FF78 和 0100，第四行 0000 原样留下。第二轮得到 FE78 和 0200。最后一次传播进位的加法得到 10078，保留 0078，十进制恰好为 120。</p>
+<p><a href="https://ieeexplore.ieee.org/document/4038071/">Wallace 在 1964 年的论文</a>讨论了怎样尽早并行压缩部分积。按整行分组的简化模型，每轮同时压缩所有完整的三行组，余下的行直接进入下一轮。若有 $r$ 行，则下一轮有 $2\lfloor r/3\rfloor+(r\bmod 3)=\lceil 2r/3\rceil$ 行。八行经过 $8\to6\to4\to3\to2$，只需四轮压缩，随后才用一次完整加法器。行数大时层数为 $O(\log r)$，实际按列排布还要考虑行宽、列高、连线与校正位。</p>
+<aside class="note"><b>三个不同的问题</b>Booth 决定生成哪些行。Wallace 树安排怎样减少行数。最后两行相加时，前缀网络才负责让进位跨过许多列。三种办法可以用在同一台乘法器里。</aside>
+</section>
+
+<section id="register-file">
+<h2>寄存器文件怎样在一拍内读出两个数</h2>
+<p>要把分数 120 加上乘积 7，先让两条读地址线分别选中保存 120 和 7 的位置。把许多有编号的寄存器和选择线路放在一起，叫<strong>寄存器文件</strong>。以 32 个 32 位寄存器为例，存储位有 $32\times32=1024$ 个，单个地址要 5 位。</p>
+<div class="cpu-flow" role="img" aria-label="读 R7 等于 120 和 R6 等于 7，送 ALU 相加，写回 R7 等于 127"><span>两个读端口<b>R7　120<br>R6　7</b></span><i>→</i><span>ALU<b>120 + 7</b></span><i>→</i><span>一个写端口<b>R7　127</b></span></div>
+<p>一个简单的两读一写设计用两个独立选择器从 32 路数据中各选一路。写端把 5 位地址译成 32 条选通信号之一，再与写使能相与。上升沿到来时，只改写被选中的寄存器。可把它看成函数 $R_t(i)$，本拍先取 $R_t(7)$ 和 $R_t(6)$，算完写进 $R_{t+1}(7)$。源和目的编号相同很自然。</p>
+<p>若下一条指令恰好也要读 R7 怎么办？要先问读写发生在周期的哪个位置，读写同址时能否直接得到新值。<a href="#pipe-lab">第八章</a>会规定写回阶段先写、译码阶段后读，还会开一条从执行结果直接通往下一条指令的旁路。换成同步读存储阵列，读数本身也可能占一拍。</p>
+<p>两条互相独立的双源加法若同时读写，最坏需要四次读、两次写。多加一只 ALU 并不能自动增加端口。可以增加读写端口、按编号分组，或让部分操作数从旁路取得。面积和布线也要一起算。这里的编号只是教学数据通路的编号，后面会再区分指令中的名字与机器内部保存不同版本的位置。</p>
+</section>
+
+<section id="circuits-program">
+<h2>用 C++ 穷举加法和乘法</h2>
+<p>先把电路翻译成可以核对的位运算。<code>prefix</code> 把每列的 G 和 P 分别装进一个无符号字。把 G 左移 $d$ 位，就让较低列的摘要与相距 $d$ 的高列对齐。每轮先算新的 G，再改 P，确保两条式子都用到旧的 P。试在纸上跟踪 $A=127,B=1$，初始 G 为 01，P 为 7E，三轮后 G 依次为 03、0F、7F，均为十六进制。</p>
+<p><code>booth</code> 每次取两位和前一位，查表形成四行。<code>compress</code> 调用两次，最后用普通加法完成两行归并。源码中的乘法用来描述部分积的数值，编译器可以自行选择指令。这个程序检验逻辑等价性，门级延迟需要另做电路综合和时序分析。</p>
+<div class="codebar"><a href="examples/circuits.cpp" download>↓ circuits.cpp</a><button data-copy="circuitsCpp">复制完整代码</button></div>
+<pre class="source" tabindex="0"><code id="circuitsCpp">@@EXAMPLE:circuits.cpp@@</code></pre>
+<p>从项目根目录运行。前两行给 Windows PowerShell，后两行给 Linux 或 WSL，任选一组。</p>
+<pre><code id="circuitsCmd">zig c++ -std=c++20 -O2 -Wall -Wextra examples/circuits.cpp -o circuits.exe
+.\circuits.exe
+g++ -std=c++20 -O2 -Wall -Wextra examples/circuits.cpp -o circuits
+./circuits</code></pre>
+<p>以下是 <a href="results/circuits.txt">Windows x64 的实际输出</a>。第二篇原生实验使用 Intel Core Ultra 9 285H、Windows 10.0.26300、Zig 0.12.0-dev.1286+cc394431a 和 Clang 17.0.3，默认目标 x86_64-unknown-windows-gnu。除特别说明外均使用上面的 C++20 和优化选项。固定输入和穷举不需要随机种子。</p>
+<pre class="terminal"><code id="circuitsOut">@@RESULT:circuits.txt@@</code></pre>
+<p>加法检查 $256^2\times2$ 种输入，连第九位进位一起比。乘法检查 $256^2$ 种补码组合，直接和宽整数乘法比。任一不符就返回 1。开篇八盏灯同时换状态的逻辑条件已经得到验证。至于它们各自何时稳定，要回到电路的最长路径。</p>
+</section>
+
+<section id="logic-source">
+<h2>从综合器源码辨认另一种前缀树</h2>
+<p>打开 <a href="https://github.com/YosysHQ/yosys/blob/v0.60/techlibs/common/techmap.v#L210-L255">Yosys v0.60 的 techmap.v</a>，搜索 <code>brent_kung</code>。先找输入 P、G、CI 和输出 CO。沿着 CI 的第一次使用看下去，综合器的这份映射先把初始进位并进最低位的 G。我们的程序把 CI 留到最后。用实验 02 的全程传递输入，两种写法都应得到八个 1。</p>
+<p>再找 <code>Main tree</code> 和 <code>Inverse tree</code>。前一遍间隔地汇总部分区间，后一遍补齐还缺的前缀。例如八位时先算齐右端落在 1、3、5、7 的两位组，再合并到 3、7，最后到 7。回程先补第 5 位的完整前缀，再补 2、4、6。每个合并点仍在算 $G_H\lor(P_H\land G_L)$。数一数，$4+2+1+1+3=11$ 个点，少于实验中的 17 个，但依赖层次也变了。</p>
+<p>在相邻的 ALU 映射里查找 <code>BI</code> 对 B 的选择，再找 <code>CI</code> 进入进位网络的位置。两根控制线分开，便能区分是否取反和是否加一。通用映射只是综合流程的一种选择。若目标器件有专用进位链，应查看最终网表和时序报告，不能仅从源程序中的加号断定电路拓扑。</p>
+</section>
+
+<section id="logic-practice">
+<h2>习题、解答与延伸阅读</h2>
+<details><summary>01 · 手算　两级流水在第几组独立输入时第一次占优？</summary><p>复位实验 01，解 $220(n+1)&lt;350n$，即 $n&gt;22/13$。最小整数为 2。换成 270 和 30 ps，周期为 320 ps，需 $n&gt;32/3$，即 11 组。</p></details>
+<details><summary>02 · 推导　用或代替异或来定义 P，还能求进位吗？</summary><p>当 A、B 都为 1 时，G 已经为 1，多出的 P 不改变进位。其余三种输入两种 P 等价。所以仍可求进位。求和时要另算异或。证明结合律也不能再照搬位对唯一性，可把三段的 G、P 分别展开核对。</p></details>
+<details><summary>03 · 找错　若每轮直接写成 p 与上左移后的 p，会漏掉哪组输入？</summary><p>试 $255+0+1$。第一轮最低列的 P 会因移入的 0 而丢失，最终 $c_1$ 已错。低端缺失的相邻段应当取单位元 $(0,1)$，所以 P 移入的位置要补 1。</p></details>
+<details><summary>04 · 编码　把乘数 −5 编成四个基 4 的数字。</summary><p>八位为 11111011，低端补 0。自低向高得到 110、101、111、111，系数为 −1、−1、0、0。被乘数取 10，非零行是 −10、−40，最后的 16 位为 FFCE。</p></details>
+<details><summary>05 · 电路　九行部分积需要几轮整行压缩？</summary><p>$9\to6\to4\to3\to2$，共四轮。第一轮同时用三组压缩器。若只有一组压缩器，仍要完成七次三行变两行的操作，但不能并行安排这七次。</p></details>
+<details><summary>06 · 证明　32 位寄存器文件增加到 33 个寄存器，地址要几位？</summary><p>五位只有 32 种编码，至少六位。六位有 64 种编码，还需规定其余 31 种如何处理。若指令里有三个寄存器字段，直接扩宽会额外占去三位指令空间。</p></details>
+<details><summary>07 · 编程　怎样把八位前缀加法器扩到 32 位并保留进位？</summary><p>把输入先扩为 64 位无符号字。步距取 1、2、4、8、16，G 每轮保留低 32 位。第 33 位由最高进位左移得到。检查全 1 加 1、最高位加自身和随机位串，再与 64 位无符号和比较。</p></details>
+<details><summary>08 · 研究　怎样公平地比较两种前缀树？</summary><p>固定字宽、库、工艺角、输入驱动、输出负载和时钟约束。先做逻辑等价检查，再比较综合面积、布线后最长路径、扇出与功耗。查看优化器是否已把两种描述改成同一个单元。分别报告组合路径延迟和加寄存器后的吞吐。</p></details>
+<ul class="refs">
+<li><a href="https://computationstructures.org/notes/tradeoffs/notes.html">Computation Structures · Design Tradeoffs</a> 从 Carry Lookahead 一节找出组传播条件，画出四位版本。</li>
+<li><a href="https://csg.csail.mit.edu/6.175/labs/lab3-multipliers.html">MIT 6.175 · Multipliers</a> 补全 Radix-4 Booth 表，再检查最小负数的取反位宽。</li>
+<li><a href="https://www.ece.ucdavis.edu/~vojin/CLASSES/EEC280/Web-page/papers/Arithmetic/Wallace_mult.pdf">C. S. Wallace · A Suggestion for a Fast Multiplier</a> 把原文的三输入压缩与两行终结加法分开标记。</li>
+</ul>
+<aside class="note"><b>下一步，谁来选中 R7？</b>本章假定选择器已经得到了寄存器编号和加减控制信号。下一章从内存中的指令字节出发，把这些信号的来处逐个找出来。</aside>
+</section>
+<a class="code-end" href="#code06"><b>本章附录 · 代码逐行解读</b><span>并行前缀、部分积与穷举验证 →</span></a>
+<footer><a href="#ch05">← 05　低精度数值格式</a><a href="#ch06">↑ 返回章首</a><a href="#ch07">07　指令集体系结构 ISA →</a></footer>

@@ -1,0 +1,4 @@
+lw x5,8(x11)
+mul x5,x5,x12
+add x10,x10,x5
+PASS score=128  wrap=0

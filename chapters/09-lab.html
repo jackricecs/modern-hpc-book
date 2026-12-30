@@ -1,0 +1,110 @@
+<section id="rob">
+<h2>既然能先算完，为什么还要排队提交</h2>
+<p>把第一项乘法改成一个可能报告错误的操作。它前面没有别的指令。后面的独立乘法先算出了 7。如果 7 立即改掉程序看得见的 R6，而第一条随后报告错误，异常处理程序就会看到一段从未按程序顺序发生过的状态。</p>
+<p>给每条在途指令按程序顺序留一个位置，记录它要写什么、是否完成、是否有异常。这种队列叫<strong>重排序缓冲区</strong>（reorder buffer，ROB）。执行单元先把结果写进临时位置，依赖它的年轻指令可以开始。只有 ROB 队首的指令满足提交条件，结果才正式成为架构状态的一部分。完成乱序，提交有序。</p>
+<div class="scroll"><table><thead><tr><th>队列从老到新</th><th>I1</th><th>I2</th><th>I3</th><th>允许提交</th></tr></thead><tbody>
+<tr><th>第一份快照</th><td>未完成</td><td>等 I1</td><td>已完成</td><td>无</td></tr>
+<tr><th>第二份快照</th><td>已完成</td><td>执行中</td><td>已完成</td><td>只有 I1</td></tr>
+<tr><th>第三份快照</th><td>已退出</td><td>已完成</td><td>已完成</td><td>若宽度为 2，可交 I2、I3</td></tr>
+</tbody></table></div>
+<p>这三份快照假设 I1 特别慢。I3 早已就绪，仍不能从队尾绕出去。如果老指令长期停住，年轻指令会占满队列，最终阻止新指令进入。扩大窗口的好处在于能看到更远处的独立工作，代价是更多记录、比较和恢复状态。</p>
+<details id="precise-state"><summary>证明　怎样保证停在任一提交边界都能解释寄存器值？</summary>
+<p>在无分支、仅含寄存器运算的程序中，初始状态与顺序解释器相同。假定已提交的前 $k$ 条与顺序结果一致。重命名保证第 $k+1$ 条的每个源都绑定到顺序程序相应的最近写者。发射前要等这些版本就绪，算术规则又相同，所以结果与顺序执行一致。只让这一条在队首提交，就把相同前缀延长了一条。同拍提交多条时按队首顺序重复此论证。</p>
+<p>要支持可精确报告的同步异常，可以在 ROB 里先记下故障，等它到队首再处理。那时更早的指令已经提交，故障指令和尚未提交的年轻指令不能留下不应出现的架构修改。若有分支还要确认路径，若有存储还要安排写入何时可见。寄存器前缀证明本身没有覆盖这些额外问题。</p></details>
+<p>物理寄存器也有限。采用显式重命名的设计可以在新写者提交时回收它替代的旧版本，因为此前读取旧值的更老指令都已经完成。还得照顾分支恢复需要的映射。<a href="https://docs.boom-core.org/en/latest/sections/rename-stage.html">BOOM 的重命名说明</a>把映射表、忙位、空闲表和旧目的分开画出。我们的短程序不回收标签，便于回放全过程。</p>
+</section>
+
+<section id="issue-lab">
+<h2>六条指令怎样从十三拍变成九拍</h2>
+<p>现在把三次乘法和三次加法装进同一台小机器。第八章逐级模拟取指和访存，这里把前端简化成按程序顺序供给指令，从分配位置开始计时。<strong>两章恰好都出现 13 拍，起止位置和工作内容却不同。</strong>这里的对照只在本节机器内部进行。</p>
+<p>先把时钟规则写清楚。D 表示分配 ROB 项与重命名，X 表示发射并开始执行，W 表示产生、转发结果，C 表示按序提交。每拍依次处理下表四件事，因此同一条指令的四个字母必定出现在不同的拍。</p>
+<div class="scroll"><table><thead><tr><th>拍内顺序</th><th>动作</th><th>能利用的状态</th></tr></thead><tbody>
+<tr><th>1 · C</th><td>从队首提交连续就绪项</td><td>只能用上拍末已经完成的结果</td></tr>
+<tr><th>2 · W</th><td>到期的结果一起变为可用</td><td>允许两种端口同拍返回</td></tr>
+<tr><th>3 · X</th><td>从老到新选择可以发射的指令</td><td>可使用本拍 W，不能用还未分配的指令</td></tr>
+<tr><th>4 · D</th><td>有空位就按程序顺序分配</td><td>可使用本拍 C 让出的 ROB 槽</td></tr>
+</tbody></table></div>
+<p>默认每拍分别至多分配、发射和提交两条。一个乘法端口每拍可接一项，延迟 3 拍。一个加法端口每拍可接一项，延迟 1 拍。顺序发射遇到第一条尚未发射且被挡住的指令就停止，乱序发射可以跳过它。已经发射的指令不会重复占用发射名额。ROB 同时保存等待、执行和已完成但未提交的指令。</p>
+<div class="lab cpu-lab">
+<div class="over">实验 03　保持程序不动，只改变机器规则</div>
+<div id="issuePanel"></div>
+<small>时间线给出整次运行，X 只标开始执行的那拍。用滑块或选中表头后按左右键切换周期。观察 R7 的最新版本何时得到 128，再看这个值何时提交。</small>
+</div>
+<h3>先读第 3 拍，再读第 6 拍</h3>
+<p>第 1 拍分配 I1 和 I2，第 2 拍 I1 开始乘法，同时分配 I3、I4。第 3 拍，I2 还等 P11，I3 却已拿齐 7 和 1。允许乱序就让 I3 先发射。第 4 拍 I5 也启动。第 5 拍 I1 给出 120，当拍 I2 就能开始加法。第 6 拍 I1 才提交，I2 和 I3 同时给出 120 与 7，I4 正好可以出发。</p>
+<p>三次乘法在第 2、3、4 拍发射，三次加法在第 5、6、7 拍发射。第 8 拍末 P16 已经等于 128，但提交的 R7 仍是 127。第 9 拍才轮到 I6 提交。如果换成顺序发射，I3 在第 5 拍才能跟着 I2 一起发射，I5 延至第 8 拍，最后需要 13 拍。两者执行的六条指令和 I2、I4、I6 的相加顺序完全一样。</p>
+<h3>一次关掉一种能力</h3>
+<p>复位后只把乘法器改成“完成后再接”。虽然可以越过 I2，I3 仍要等到第 5 拍才有空闲乘法器，最后也是 13 拍。再复位，只把 ROB 缩到 2 项。I1、I2 一开始就占满队列，到第 6 拍 I1 提交才让 I3 进来，第 7 拍它才能开始，最终用了 17 拍。没有进入窗口的独立工作，调度器看不见。</p>
+</section>
+
+<section id="chains-program">
+<h2>给真实处理器准备四条独立计算链</h2>
+<p>小模型可以直接改发射规则。在真实 CPU 上很难只拨动这一个开关。换一个可验证的问题。让同一颗 CPU 更新四个互相独立的状态，能否通过重新排列运算，让它更容易同时处理四条链？</p>
+<p>从多项式求值里取一小步。给定初值 $s_0$，每一步执行 $s_{i+1}=(65599s_i+7)\bmod 2^{32}$。若 $s_0=10$，第一次得到 655997。第二次必须用这个数，不能仍用 10。另一个从 7 开始的状态却可独立算出 459200。选择很长的递推，是为了反复出现同一种依赖，并让读表和写表只发生在循环两端。</p>
+<div class="scroll"><table><thead><tr><th>展开四步</th><th>第 1 个位置</th><th>第 2 个位置</th><th>第 3 个位置</th><th>第 4 个位置</th></tr></thead><tbody>
+<tr><th>serial</th><td>A₀ → A₁</td><td>A₁ → A₂</td><td>A₂ → A₃</td><td>A₃ → A₄</td></tr>
+<tr><th>parallel4</th><td>A₀ → A₁</td><td>B₀ → B₁</td><td>C₀ → C₁</td><td>D₀ → D₁</td></tr>
+</tbody></table></div>
+<p>第一种写法一次完成一条链，内层每轮手工展开四次。第二种一次把四条链各前进一步。每条链都执行 $2^{20}$ 次更新，合计 $2^{22}=4194304$ 次。两种内层循环总共都走 $2^{20}$ 轮，尽量让循环控制次数相近。第一种函数要求 n 为 4 的倍数，我们固定为 $2^{20}$，没有尾部处理。</p>
+<details id="chain-correct"><summary>证明　为什么四条链交错更新仍能逐位相等？</summary>
+<p>把四个状态组成向量，$U_j$ 只读写第 j 个分量。对于 $i\ne j$，两次更新访问不同分量，$U_iU_j=U_jU_i$。因此 $(U_0U_1U_2U_3)^n$ 可通过相邻交换写成 $U_0^nU_1^nU_2^nU_3^n$。同一分量内的先后顺序始终没有颠倒。若把四个数组元素改成可能指向同一对象的四个指针，首先就得证明它们不重叠。</p></details>
+<div class="codebar"><a href="examples/chains.cpp" download>↓ chains.cpp</a><button data-copy="chainsCpp">复制完整代码</button></div>
+<pre class="source" tabindex="0"><code id="chainsCpp">@@EXAMPLE:chains.cpp@@</code></pre>
+<p>运行前先按下面的命令导出汇编。为观察标量链，本次关闭编译器进一步展开循环、循环向量化和 SLP 向量化。源文件里的四次手动更新仍在。前两行加第三行是 Windows x64 本机路径，最后两行供 Linux 的 GCC 用户作同类实验。后者的优化选项并不保证生成相同的指令序列。</p>
+<pre><code id="chainsCmd">zig c++ -std=c++20 -O2 -fno-unroll-loops -fno-vectorize -fno-slp-vectorize -S -masm=intel examples/chains.cpp -o chains.s
+zig c++ -std=c++20 -O2 -Wall -Wextra -fno-unroll-loops -fno-vectorize -fno-slp-vectorize examples/chains.cpp -o chains.exe
+.\chains.exe
+g++ -std=c++20 -O2 -Wall -Wextra -fno-unroll-loops -fno-tree-vectorize examples/chains.cpp -o chains
+./chains</code></pre>
+</section>
+
+<section id="chains-asm">
+<h2>先看汇编还剩几条链</h2>
+<p>源代码写了四行更新，编译器有可能把它们合成向量操作，也可能把固定次数的递推化简。若想解释时间差，第一步是确认最终程序还保留了哪些乘法和依赖。下面是 <a href="results/chains.s">这次构建的两个内层循环</a>，只摘循环标签和指令，空行分隔两段。</p>
+<pre><code id="chainsAsm">@@RESULT:chains.s@@</code></pre>
+<p>先圈出第一段四条 IMUL 的目的。每次都写 R9D，接着的 ADD 也读写 R9D。第二次 IMUL 要用第一次 ADD 的结果，即使把每次写入都分配到全新的物理寄存器，RAW 仍然把链连得很紧。</p>
+<p>再圈第二段，四个目的依次是 R11D、R10D、R9D、EAX。它们共同读取 EDX 里的乘数。多个操作同时读同一个不变值，不会互相制造 RAW。每个 ADD 仍得等对应的 IMUL，但其余三次乘法无需等待这个 ADD。下一轮再次使用 R11D 时，才接回 A 的链。</p>
+<p>两处循环控制也有区别。第一段将索引加 4 后比较，第二段直接将剩余次数减 1，再看零标志。第一段外层还要四次切换状态。解释下面的数据时，能够确认的是标量依赖排列和整段耗时同时发生了变化，不能把相差的每一纳秒都分给某一个执行端口。</p>
+</section>
+
+<section id="chains-measure">
+<h2>在本机量到的时间能说明什么</h2>
+<p>Windows x64、Intel Core Ultra 9 285H，使用<a href="#circuits-program">第六章列出的 Zig 和 Clang 版本</a>及上节的编译选项。单线程，初始状态固定为 10、7、1、12。先用朴素循环算四个参考结果。两种写法各预热两次，再记录九对，偶数对先串行，奇数对先交错。每次计时前重置输入，计时包含一次间接调用及内核运行，结束后才核对四个结果并打印。</p>
+<div class="lab cpu-lab">
+<div class="over">实验 04　查看原始样本，换算每次更新的时间</div>
+<div class="num-controls"><label>读哪一对<select id="chainPair"><option value="median">两列各自的中位数</option></select></label><button id="chainReset">复位</button></div>
+<div id="chainBars" class="cpu-bars"></div><div id="chainData" class="num-results"></div>
+<div class="num-message" id="chainWhy" role="status"></div>
+<small>图表从下方记录读数，切换样本不会在浏览器里重新计时。分母为四条链更新次数之和。</small>
+</div>
+<pre class="terminal"><code id="chainsOut">@@RESULT:chains.txt@@</code></pre>
+<p>把<a href="results/chains.txt">原始数据</a>两列分别排序，取各自第五个数。串行内核为 3,437,900 ns，交错内核为 892,900 ns。两列中位数之比约为 3.85。把时间除以 4,194,304，分别约为 0.820 和 0.213 ns/更新。后一项是许多次重叠工作平摊下来的时间，不能据此说一次有依赖的乘加只需 0.213 ns。</p>
+<p>九对中每一次交错版用时都较短，四个最终状态也逐次与参考相同。本次没有绑定核心、锁定频率或读取端口计数器。这是一台混合架构主机上的一轮墙钟时间对照，不能由此推断精确乘法延迟、固定核心类型上的速度比或推理引擎的端到端加速。复现时保留自己的汇编和全部样本，先核对计时区间与运算次数，再解释差异。</p>
+</section>
+
+<section id="ooo-source">
+<h2>沿着一条完成通知读调度器</h2>
+<p>先读 <a href="https://docs.boom-core.org/en/latest/sections/issue-units.html">BOOM 的发射队列</a>和<a href="https://docs.boom-core.org/en/latest/sections/reorder-buffer.html">重排序缓冲区</a>。一条指令的源全部到齐后可以请求发射，仍需赢得一个适用的选择位置。它离开发射队列时，ROB 为什么还不能跟着释放？拿 I3 已完成、I2 还没提交的例子逐项回答。</p>
+<p>再打开 <a href="https://www.gem5.org/documentation/general_docs/cpu_models/O3CPU">gem5 O3CPU 的流程说明</a>。以 v24.1.0.0 的 <a href="https://github.com/gem5/gem5/blob/v24.1.0.0/src/cpu/o3/inst_queue.cc#L978">inst_queue.cc</a> 为起点，查 <code>wakeDependents</code> 如何遍历依赖者，再看 <a href="https://github.com/gem5/gem5/blob/v24.1.0.0/src/cpu/o3/inst_queue.cc#L752"><code>scheduleReadyInsts</code></a> 怎样尝试取得功能单元。转到 <a href="https://github.com/gem5/gem5/blob/v24.1.0.0/src/cpu/o3/commit.cc#L1109">commit.cc</a> 查 <code>commitHead</code>，区别完成通知与最终提交的条件。不要把源码中函数的调用顺序直接当作一颗实体处理器的门级路径。</p>
+<p>如果改动编译选项后得到新的内层循环，可以把那一小段交给 <a href="https://llvm.org/docs/CommandGuide/llvm-mca.html">llvm-mca</a> 支持的调度模型，比较时间线和资源压力。模型必须选定目标，预测还依赖它对指令延迟、资源和访存的假定。实测与预测对不上时，先确认输入的是同一段最终汇编。</p>
+</section>
+
+<section id="ooo-practice">
+<h2>习题、解答与延伸阅读</h2>
+<details><summary>01 · 画图　I1 和 I2 都产生 120，能否让 I4 直接等 I1？</summary><p>不能据一次相等就替换来源。把初始 R7 改为 3，I1 仍是 120，I2 已是 123。I4 等待的是前一个累计和 P12。若编译器能另行证明初始值恒为零，才可能对程序做额外化简。</p></details>
+<details><summary>02 · 重命名　六条分配后，I6 的两个源和目的是谁？</summary><p>源为 I4 的 P14 和 I5 的 P15，目的为新的 P16。此时 R6 映到 P15，R7 映到 P16。初始 P7 仍是 I2 的旧源。</p></details>
+<details><summary>03 · 端口　延迟 5，启动间隔 2，需要几条独立链才可能一直用满？</summary><p>至少 $\lceil5/2\rceil=3$ 条。A、B、C 分别在 0、2、4 开始，下一次 A 在 6，已经等够了 5。稳态每拍半项。</p></details>
+<details><summary>04 · 发射　把实验 03 的宽度改成 1，为什么仍能越过 I2？</summary><p>宽度限制每拍的条数，选择策略决定从哪些候选里挑。宽度为 1 时，I3 第 3 拍分配，第 4 拍发射，仍早于第 5 拍发射的 I2。总时间为 11 拍。</p></details>
+<details><summary>05 · 提交　宽度为 2，队首未完成，后两项已经完成，能提交几条？</summary><p>零条。若队首下一拍已好，且第二项仍可提交，最多一次走两条。宽度是上限，顺序规则要求从队首取连续前缀。</p></details>
+<details><summary>06 · 编程　若 n=6，直接复用 serial 有什么问题？</summary><p>循环在 i=0 和 i=4 各做四次，实际做了八次。可以先做 n 除以 4 的完整组，再补 n 除以 4 的余数次。用 n=0、1、3、4、5、6 和大循环逐个比较参考。</p></details>
+<details><summary>07 · 数值　把一条浮点累计链拆成四条链，能沿用本章的等价证明吗？</summary><p>本章四个输出原本就独立。把同一个浮点和拆开会改变加法顺序，不能用不同分量互不干扰的证明。回到<a href="#order-lab">第三章</a>，用大数、小数和抵消项检验误差。</p></details>
+<details><summary>08 · 研究　怎样验证四条链已经足够？</summary><p>生成 1、2、3、4、6、8 条链的版本，保持总更新次数相同，核对最终标量指令、溢出到栈的访问与每次更新的循环开销。固定核心类型和频率条件，交替多轮测量，报告原始样本与分位数。观察在哪个链数后吞吐不再增加，再用依赖与资源模型分别解释。</p></details>
+<ul class="refs">
+<li><a href="https://www.cs.virginia.edu/~evans/greatworks/tomasulo.pdf">R. M. Tomasulo · An Efficient Algorithm for Exploiting Multiple Arithmetic Units</a> 追踪一次公共数据总线广播怎样唤醒多个等待者。</li>
+<li><a href="https://docs.boom-core.org/en/latest/sections/rename-stage.html">BOOM · Rename Stage</a> 找出分支检查点和旧物理目的寄存器的用途。</li>
+<li><a href="https://uops.info/table_overview.html">uops.info · Instruction Tables</a> 选择同一微架构下的两种 IMUL 形式，逐列比较操作数、延迟与端口占用。</li>
+</ul>
+<aside class="note"><b>回到开篇的乘法</b>7 × 1 可以先启动。I2 等着自己的 P11，I3 只改 P13，后面的加法仍按依赖推进。接着还有一个更难的问题。尚不知道“茶”能否取胜时，处理器可以先去算落败后的那条路径吗？</aside>
+</section>
+<a class="code-end" href="#code09"><b>本章附录 · 代码逐行解读</b><span>四条标量链、汇编和九对时间记录 →</span></a>
+<footer><a href="#ch08">← 08　指令流水线</a><a href="#ch09">↑ 返回章首</a><a href="#ch10">10　分支预测与无分支编程 →</a></footer>

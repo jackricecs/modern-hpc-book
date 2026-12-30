@@ -16,6 +16,17 @@
 /logids.s
 /bfloat
 /mxblock
+/circuits
+/decode
+/pipeline
+/chains
+/predict
+/ooo
+/stepx.s
+/stepa.s
+/stepr.s
+/chains.s
+/predict.s
 /bfloat.s
 /adder.s
 /zig-cache/

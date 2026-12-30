@@ -1,0 +1,95 @@
+<section id="structural-hazard">
+<h2>取指和读数据为什么会争一个端口</h2>
+<p>继续用提前装载的指令顺序。第 4 拍 L1 在 M 读 120，F 想取第四条指令 L3。假如两次读取共用一个单端口存储器，同一拍只能答应其中一个请求。这叫<strong>结构冒险</strong>。我们规定 M 优先，F 有一个可以留住已取指令的槽，只有空槽需要新取指时才请求端口。</p>
+<div class="scroll"><table><thead><tr><th>周期</th><th>M 在做什么</th><th>独立端口的 F</th><th>共用端口的 F</th></tr></thead><tbody>
+<tr><td>3</td><td>空</td><td>取 A1</td><td>取 A1</td></tr>
+<tr><td>4</td><td>L1 读 120</td><td>取 L3</td><td>请求被拒</td></tr>
+<tr><td>5</td><td>L2 读 7</td><td>取 A2</td><td>再次被拒</td></tr>
+<tr><td>6</td><td>A1 传递结果</td><td>取 A3</td><td>现在才取 L3</td></tr>
+</tbody></table></div>
+<p>让<a href="#pipe-lab">实验 01</a>保持旁路开启，把端口改为共用。程序多花两拍，最后一条加法到第 12 拍才写回。L3 自己也要读数据，为什么没有第三次冲突？L3 第 6 拍取指，第 9 拍到 M，这时六条指令早已取完。单端口仍在忙，却没有妨碍新的请求。</p>
+<p>换回“读一项，加一项”。L1 读数时，F 已有前一拍留下的 L2，不会重复请求端口。其余两组也没有产生额外的取指延迟，总数仍是 13。<strong>资源被占用，只有挡住本来可以做的工作时，才可能增加完成时间。</strong>这也解释了为何一种硬件改进的效果会随指令排列改变。</p>
+</section>
+
+<section id="control-lab">
+<h2>跳转决定晚了两拍，该作废谁</h2>
+<p>前两项共 127。A 把最后的 1 加上，B 判断 S 是否严格大于“水”的分数。若成立，跳到 J 交付结果。否则执行 N1、N2，改写分数和候选编号后再到 J。这里用几个代号描述控制流，约定分支在 X 末同时得出方向和目标，取指端一直先按顺序往下读。</p>
+<div class="lab cpu-lab">
+<div class="over">实验 03　同一段程序，走两条路径</div>
+<div class="num-controls"><label>“水”的分数<select id="branchWater"><option>100</option><option>128</option><option>150</option></select></label></div>
+<div class="cpu-steps" id="branchSteps"></div><div class="cpu-slots" id="branchSlots"></div>
+<div class="scroll" id="branchChart"></div><div id="branchWhy" class="num-message" role="status"></div>
+<div class="num-results" id="branchData"></div>
+<small>始终先猜不跳。带 × 的位置在本拍末作废。J 代表两条路径的汇合点。只统计到达 W 的有效指令。</small>
+</div>
+<p>复位停在第 4 拍。B 得到由 A 旁路送来的 128。条件成立，取指地址应改成 J，D 里的 N1 和 F 里的 N2 已经走错路。拍末清掉这两项的有效位，这个动作叫<strong>冲刷</strong>（flush）。A 比 B 早，仍可写回。B 自己也必须保留。第 5 拍重新取 J，而非继续执行 N1。</p>
+<p>判断 PC 太晚造成了<strong>控制冒险</strong>。与数据冒险不同，停住 N1 等它的源值没有意义。它已经不属于本次应执行的路径。如果只改 PC 而不清有效位，N1 将来还可能把本应获胜的分数改成 100。</p>
+<h3>同样九拍，为什么其中一次损失两拍</h3>
+<p>水为 100 分时，正确路径只有 A、B、J 三条指令，理想需 $3+4=7$ 拍，误取浪费两拍，合计 9 拍。水为 150 分时不跳，五条全都有效，恰为 $5+4=9$ 拍。平分时按约定选水，也顺序执行五条指令。相对各自的正确路径计算损失，才能看清预测错误的代价。换一种分支解析位置、目标产生时间或前端结构，两拍这个数字都会变。</p>
+</section>
+
+<section id="pipe-time">
+<h2>怎样从周期数算到实际时间</h2>
+<p>一次任务完成了 $N$ 条有效指令，用去 $C$ 个周期。按完成口径定义每条指令平均周期数 CPI 和每周期平均指令数 IPC。只要计数区间一致且两者非零，它们互为倒数。频率恒为 $f$，周期 $T=1/f$，得到</p>
+$$\mathrm{CPI}=\frac CN,\quad\mathrm{IPC}=\frac NC,\quad t=C T=\frac{N\cdot\mathrm{CPI}}{f}.$$
+<p>原顺序带旁路的六条指令用了 13 拍，CPI 约 2.17，IPC 约 0.46。提前装载后变成 10 拍，CPI 仍有 1.67。即使流水线中途每拍都能送一条，短程序也要付出四拍的填充与排空开销。单条加载穿过五级的延迟与整段程序的 CPI 要分开报告。</p>
+<div class="lab cpu-lab">
+<div class="over">实验 04　减少周期，能否抵偿时钟变慢</div>
+<div class="num-controls"><label>改进方案<select id="timeCase"><option value="13">增加旁路 · 13 拍</option><option value="10">再调度 · 10 拍</option><option value="12">再共用端口 · 12 拍</option></select></label><button id="timeReset">复位</button></div>
+<label class="num-slider">新周期 <output id="timePeriod"></output> ps<input type="range" min="200" max="450" value="280" step="5" id="timeInput" aria-label="新方案的时钟周期，单位皮秒"></label>
+<div id="timeData" class="num-results"></div><div class="num-message" id="timeWhy" role="status"></div>
+<small>基线为同样六条有效指令，无旁路、分开端口、16 拍，每拍 250 ps。这里的时钟周期均为假设。</small>
+</div>
+<p>基线用时 $16\times250=4000$ ps。加旁路的选择器可能延长组合路径。若新时钟周期是 280 ps，执行需 $13\times280=3640$ ps。若加长到 320 ps，仍然只用 13 拍，但用时已是 4160 ps。要让它更快，必须满足 $T_{\rm new}&lt;4000/13\approx307.69$ ps。比较微架构，必须把频率和工作量一起带回来。</p>
+<details id="cpi-weight"><summary>推导　怎样合并两段不同的 CPI？</summary>
+<p>在同一计数器上取两个不重叠区间。第一段 6 条指令 13 拍，第二段 3 条 9 拍。合计 $22/9\approx2.44$，不能直接对 $13/6$ 与 $9/3$ 取算术平均。按各段指令数占比加权才正确。</p>
+$$\mathrm{CPI}_{\rm total}=\frac{\sum_j N_j\mathrm{CPI}_j}{\sum_j N_j}.$$
+<p>同理，合并 IPC 要按周期数加权。如果把两段程序连起来重新执行，第一段的排空可能与下一段的填充重叠，就得重新计算周期。若频率也在变，分段时间按 $\sum_j C_j/f_j$ 相加，不能将所有周期直接除以标称频率。</p>
+</details>
+</section>
+
+<section id="pipeline-program">
+<h2>用五个槽写一个按拍推进的模型</h2>
+<p>把六条指令编码成整数。1、2、3 是加载，−1、−2、−3 是相应的累加，0 专用于空槽。R4 保存 S。这样 <code>dest(-2)</code> 是 4，而第二条累加读取 R2 和 R4。先用顺序函数 <code>score</code> 确认两份指令序列的值，再让 <code>run</code> 只处理占位和相关性。后一个函数没有模拟寄存器里的实际数据。</p>
+<div class="codebar"><a href="examples/pipeline.cpp" download>↓ pipeline.cpp</a><button data-copy="pipeCpp">复制完整代码</button></div>
+<pre class="source" tabindex="0"><code id="pipeCpp">@@EXAMPLE:pipeline.cpp@@</code></pre>
+<p>请先看<a href="#pipe-shift">第 23 至 29 行</a>。五个槽应当一起读取旧值、一起更新。程序先计算是否需要停顿，然后从 W 往 F 倒着赋值。若从前向后写，刚放进 D 的新指令会被后面的赋值继续送进 X，甚至同拍到 W。顺序执行的模拟器必须自己保护好时钟边界。</p>
+<pre><code id="pipeCmd">zig c++ -std=c++20 -O2 -Wall -Wextra examples/pipeline.cpp -o pipeline.exe
+.\pipeline.exe
+g++ -std=c++20 -O2 -Wall -Wextra examples/pipeline.cpp -o pipeline
+./pipeline</code></pre>
+<p>任选对应平台的两行。<a href="results/pipeline.txt">Windows 原生程序输出</a>使用<a href="#circuits-program">本篇工具链</a>。holds 是 D 保持次数，denied 是取指请求被数据访问拒绝的次数，cycles 是从首次取指到最后一次有效写回的模型周期数。</p>
+<pre class="terminal"><code id="pipeOut">@@RESULT:pipeline.txt@@</code></pre>
+<details id="pipeline-invariant"><summary>证明　保持同一条指令两拍，会不会执行两次？</summary>
+<p>把已取的指令按年龄从老到新列出。每拍开始时，已完成的前缀后面依次接 W、M、X、D、F，去掉空槽，恰等于已取的整个程序前缀。第一次取指显然成立。普通前移只让队首退出，最多在队尾加入一个新编号。停顿时，D 和 F 原地保留，X 位置插空，上游没有复制到 X。因此这个排列不变式保持成立。</p>
+<p>本例没有回跳，每个有效的 W 都增加一次完成计数。X、M 不会被更老的指令永久堵住，D 等待的写者最迟走到 W 就能放行。程序一定会按原顺序退出六条指令。实验 03 的控制流另加了撤销规则，不属于这个直线程序证明。</p>
+</details>
+</section>
+
+<section id="pipe-source">
+<h2>到真实处理器里找停顿信号</h2>
+<p>先读 <a href="https://ibex-core.readthedocs.io/en/latest/03_reference/pipeline_details.html">lowRISC Ibex 的 Pipeline Details</a>。这颗开源处理器的默认配置把取指分成一级，译码和执行合在另一级，还可选第三个写回级。不能直接把本章五列图的第 4 拍套上去。先在文档中找一条加载从发请求到收到响应的区间，再问哪一级必须等它。</p>
+<p>对照文档构建版本 35c95d7a1 的 <a href="https://github.com/lowRISC/ibex/blob/35c95d7a1/rtl/ibex_id_stage.sv#L993">ibex_id_stage.sv</a>。搜索 <code>stall_id</code>，把汇合到这里的条件抄到纸上。沿 <code>stall_ld_hz</code> 追加载依赖，沿 <code>stall_mem</code> 追内存响应，再看 <code>stall_multdiv</code> 怎样等待较慢运算。留意包围它们的配置条件。多个停顿原因按逻辑或合成一根信号，同一拍这根信号只会有效一次。</p>
+<p>再查参数 <code>BranchTargetALU</code>。若同一个算术单元要先判断分支再算目标，两个工作会争资源。给目标地址单独配一个加法器，就有机会让它们同时完成。即使方向和目标都能及时得到，若取指端还没送来新指令，仍要继续等。这里把结构冒险与控制冒险放在了同一条实际路径上。</p>
+<aside class="note"><b>读另一张时序图时先写下四件事</b>结果在何时产生，消费者在何时采样，能从哪里旁路，分支在何处改写下一 PC。换一套答案，停顿拍数也会变。期望周期数必须附上这些规则。</aside>
+</section>
+
+<section id="pipe-practice">
+<h2>习题、解答与延伸阅读</h2>
+<details><summary>01 · 手算　五级单发射，连续送入 100 条独立指令，CPI 是多少？</summary><p>从空流水线开始并等最后一条写回，需 $100+4=104$ 拍，CPI 为 1.04，IPC 约为 0.962。若只量已填满且持续有工作的中间段，两个比值都可以是 1。</p></details>
+<details><summary>02 · 旁路　若寄存器文件要到 W 拍末才完成写入呢？</summary><p>假定 D 无法在同拍看到 W，也没有额外旁路，L1 第 5 拍末写回，A1 要到第 6 拍 D 才能读到，第 7 拍进入 X。它相对无阻碍的第 4 拍多等三拍。</p></details>
+<details><summary>03 · 排错　能否把 D 里的指令同时留在 D 和送往 X 来省一个气泡？</summary><p>这会让同一条操作进入 X 两次。若它是 S 加 7，第一次就可能读到旧的源，第二次还可能重复加 7。正确做法是保留前级并向 X 送无效项。</p></details>
+<details><summary>04 · 实验　关旁路、提前装载，再把端口由分开改为共用。为什么两次都是 14 拍？</summary><p>分开时 D 保持四次。共用时第 4、5 拍挡住取指，其中第 4 拍 D 自己也在等 L1。L3 到得更晚，A2 到 D 时对 A1 的部分等待已经过去，D 总共只保持三次。合并重叠并看最后一个 W，两种安排都在第 14 拍结束。</p></details>
+<details><summary>05 · 控制　若 B 能在 D 末就求出方向和目标，会少冲刷几条？</summary><p>若源数据也能及时旁路到 D，而且仍然每拍只取一条，此时只有 F 的一条年轻指令要撤销，比 X 末解决少一条。若为等上一条 A 的结果需要额外停顿，节省的拍数要再扣回去。</p></details>
+<details><summary>06 · 代价　六条程序换成八条，CPI 从 2 降到 1.6，时钟不变，平均用时会缩短吗？</summary><p>把 CPI 看成多次运行的平均。旧版平均 12 拍，新版 12.8 拍，时间增加约 6.67%。同一工作需要执行的指令数也进入了公式。</p></details>
+<details><summary>07 · 编程　怎样让一次加载在 M 多占两拍？</summary><p>给进入 M 的加载设置剩余时间 3，倒数到 1 前不许 X 覆盖它。后面的 X、D、F 要保持，旧 W 却只能退出一次，下一拍 W 应为空。先只放一条加载，预期七拍退出，再测紧邻的消费者。</p></details>
+<details><summary>08 · 研究　怎样辨认一次误预测到底损失几拍？</summary><p>让分支的正确路径固定，分别用已知正确与错误的方向驱动同一份模型，记录第一次偏离和最终完成周期。再改变目标是否已知、起始队列占用与分支依赖。真实机器上还要记录分支数、误预测数和总周期，多项事件可能重叠，不能仅用总周期除以误预测数。</p></details>
+<ul class="refs">
+<li><a href="https://computationstructures.org/lectures/pbeta/pbeta.html">MIT · Pipelining the Beta</a> 对照旁路多路选择器的路径与时钟代价。</li>
+<li><a href="https://cs.brown.edu/courses/csci1952y/2024/notes/pipelined_cpu.html">Brown · Building a five-stage pipelined CPU in Ripes</a> 定位它的分支生效阶段和寄存器读写次序，解释与本章的差异。</li>
+<li><a href="https://ibex-core.readthedocs.io/en/latest/03_reference/performance_counters.html">Ibex · Performance Counters</a> 分清周期、完成指令和等待事件各自的计数条件。</li>
+</ul>
+<aside class="note"><b>回到开篇的 13 拍</b>六条指令的十拍来自重叠，三拍来自三次紧邻的加载依赖。我们靠手动把独立指令提到前面消除了等待。下一章保留原来的程序顺序，试着让处理器自己找出可以提前做的工作。</aside>
+</section>
+<a class="code-end" href="#code08"><b>本章附录 · 代码逐行解读</b><span>读写依赖、停顿和时钟更新 →</span></a>
+<footer><a href="#ch07">← 07　指令集体系结构 ISA</a><a href="#ch08">↑ 返回章首</a><a href="#ch09">09　乱序执行与指令级并行 →</a></footer>

@@ -1,0 +1,154 @@
+<header class="hero">
+<div class="eyebrow"><b>CHAPTER 10</b><i></i>第二篇 · CPU 是如何真正执行程序的</div>
+<h1>分支预测与无分支编程</h1>
+<p>第 7 拍，机器已经把“水”的 100 分写进了输出寄存器的一个新版本。第 11 拍，这个版本被作废。第 15 拍，程序交付的却是“茶”的 128 分。机器为什么要先做一遍可能白费的工作？</p>
+<div class="meta"><span>13 节</span><span>5 个交互实验</span><a href="#cpu-lab">篇末工程 · 乱序 CPU 模拟器</a><a href="#code10">附录 · 代码逐行解读 →</a></div>
+</header>
+<p>先看<a href="#control-lab">第八章的两条错误路径指令</a>，再回想<a href="#rob">第九章的有序提交</a>。本章追踪两个决定。第一个决定是处理器接下来先取哪条指令。第二个决定是哪些结果可以交给程序。要是第一个决定错了，第二个决定仍得正确。</p>
+
+<section id="predict-front">
+<h2>分数还没算完，先从哪里取指</h2>
+<p>我们把选词写成一条分支 B。若“茶”的得分严格高于“水”，就跳过改选“水”的步骤。约定跳转记为 T（taken），不跳记为 N（not taken）。分数为 128 和 100 时实际方向为 T，平分时为 N。假定 B 的地址为 0x100，指令长四字节，目标为 0x108。下一条要取的地址是</p>
+$$PC_{\rm next}=\begin{cases}\mathtt{0x108},&\text{茶的得分更高},\\\mathtt{0x104},&\text{其余情况}.\end{cases}$$
+<p>取指端遇到 B 时，最后一次加法还可能在等乘积。如果停下，后端现有工作做完后就要空等。如果先选一个地址，猜对时可以把后续工作接上，猜错时则要找回正确路径。先猜后做叫<strong>推测执行</strong>。方向只是问题的一半。猜要跳，还得及时知道跳往哪里。</p>
+<div class="scroll"><table><thead><tr><th>前端的问题</th><th>可能用到的结构</th><th>要核对什么</th></tr></thead><tbody>
+<tr><th>跳还是不跳</th><td>方向预测器</td><td>上次见到同一条分支时发生了什么</td></tr>
+<tr><th>跳到哪里</th><td>分支目标缓冲区 BTB</td><td>能否按取指地址提前找到目标</td></tr>
+<tr><th>函数返回哪里</th><td>返回地址栈 RAS</td><td>最近一次未配对的调用留下了哪个返回地址</td></tr>
+</tbody></table></div>
+<p>也可以完全不用历史。总猜 N、总猜 T，或者对向后跳的循环分支猜 T、向前跳猜 N，都属于<strong>静态预测</strong>。一个循环运行四轮，循环底部在前三次回跳，第四次退出，方向串就是 TTTN。向后猜 T 命中三次。若循环只运行一轮，它就会猜错唯一的一次。方向和目标是否及时都要另外检查。</p>
+<p>接下来的前三个实验只研究方向。假定目标已知，每一轮用真实结果训练完，才进行下一轮预测。真实前端可能还未等到上一条分支的结果就开始猜下一条，因而需要保存并修复推测历史。</p>
+</section>
+
+<section id="predict-lab">
+<h2>猜错一次，要不要立刻改变主意</h2>
+<p>把四轮循环再运行一次，得到 <code>TTTNTTTN</code>。若只记上次结果，初始猜 N，第 1 次进循环猜错，第 4 次退出又错。第 5 次回来时，上次恰好是 N，于是再错一次。最后一次退出也错，八次共四次。这个一位预测器反应很快，刚学会退出就忘记了循环以前一直在继续。</p>
+<p>用两位保存四种状态。0 为强 N，1 为弱 N，2 为弱 T，3 为强 T。先看最高位给出预测，随后观察真实方向。实际 T 时向右走一格，实际 N 时向左走一格，到端点就停。这叫<strong>饱和计数器</strong>。若在 3 遇到一次 N，只会退到 2，下一次仍猜 T。</p>
+<div class="lab opening cpu-lab">
+<div class="over">实验 01　先猜，再揭开本次真实方向</div>
+<div class="num-controls"><label>方向串<input id="bpStream" type="text" value="TTTNTTTN" maxlength="24" spellcheck="false" aria-label="一到二十四个 T 或 N"></label><label>初态<select id="bpSeed"><option value="0">0 强 N</option><option value="1" selected>1 弱 N</option><option value="2">2 弱 T</option><option value="3">3 强 T</option></select></label><button id="bpReset">复位</button></div>
+<div class="num-controls"><button id="bpAlt">交替 TNTN</button><button id="bpBlocks">成对 TTNN</button><button id="bpAll">从不跳转</button></div>
+<div id="bpStates" class="cpu-stage"></div>
+<label class="num-slider">已揭开 <output id="bpN"></output> 次<input id="bpAt" type="range" min="0" max="8" value="4" aria-label="已揭开的实际方向数"></label>
+<div class="num-controls"><button id="bpPrev">上一次</button><button id="bpNext" class="solid">揭开下一次</button><button id="bpEnd">看完</button></div>
+<div class="num-message" id="bpWhy" role="status"></div>
+<div class="scroll"><table><thead><tr><th>次序</th><th>预测前</th><th>先猜</th><th>实际</th><th>更新后</th><th>累计错</th></tr></thead><tbody id="bpRows"></tbody></table></div>
+<div id="bpData" class="num-results"></div>
+<small>统计已揭开的前缀。四个方向策略面对同一条分支。一位策略的首次预测取所选初态的方向。</small>
+</div>
+<p>从 1 出发，前三个 T 让状态依次成为 2、3、3，第一次退出退到 2。第 5 次的 T 被猜中了。两轮一共只错第 1、4、8 次。总猜 T 则只错两次。短记录中动态预测还要付出建立状态的代价。</p>
+<p>改成交替串 TNTNTNTN，仍从 1 开始。第一次猜 N，实际 T，变成 2。第二次猜 T，实际 N，变回 1。两步之后状态和输入相位都回到了原点。把这一对重复任意多次，<strong>每次都错</strong>。把初态改成 0，再手算前两步。此时会在 0、1 之间来回，命中率变为一半。报告预测效果时必须说明初态和是否预热。</p>
+</section>
+
+<section id="prediction-rate">
+<h2>跳转比例能决定误预测率吗</h2>
+<p>TNTNTNTN 与 TTNNTTNN 的 T 比例都是一半。复位到弱 N 后，前一串错 8 次，后一串错 6 次。方向出现的顺序改变了计数器下一次会落在哪一边。只给一个比例，还缺少时间上的关系。</p>
+<p>换一个能算出精确答案的假设。每次结果独立，跳转概率固定为 $p$，不跳概率为 $q=1-p$，只有这一条分支使用计数器。从状态 1 往 2 的概率是 $p$，从 2 往 1 是 $q$，端点上超出边界就留在原地。这是一个有限状态的马尔可夫链。</p>
+<details id="counter-stationary"><summary>推导　独立结果下，两位计数器长期会错多少次？</summary>
+<p>设 $0&lt;p&lt;1$。用 $\pi_i$ 表示稳定后在状态 i 的概率。把状态 0 单独圈住，长期流出去的概率等于流进来的概率，得到 $\pi_0p=\pi_1q$。再把 0 和 1 一起圈住，只剩 1 与 2 之间的流量。继续做一次，得到</p>
+$$\pi_ip=\pi_{i+1}q,\quad i=0,1,2.$$
+<p>因此四个状态的权重依次可以写成 $q^3,pq^2,p^2q,p^3$。相邻权重的比都是 $p/q$，总和为 $(p+q)(p^2+q^2)=p^2+q^2$。处于前两个状态会猜 N，此时下一次以概率 p 出错。后两个状态猜 T，出错概率为 q。独立假设允许直接相乘。</p>
+$$m=p(\pi_0+\pi_1)+q(\pi_2+\pi_3)=\frac{pq}{p^2+q^2}.$$
+<p>例如 $p=0.9$，得到 $0.09/0.82\approx10.98\%$。如果预先知道这个概率且独立假设成立，总猜 T 的错误率是 10%。计数器要从有限历史估计方向，偶尔会被一串 N 推到另一侧。若 $p$ 为 0 或 1，计数器最终停在一个端点，长期错误率为 0。</p>
+</details>
+<p>代入 $p=1/2$ 得一半，和交替串每次都错并不矛盾。交替串的下一位由上一位完全决定，已经违背独立假设。既然信息藏在上一次的结果里，怎样让预测器用上它？</p>
+</section>
+
+<section id="alias-lab">
+<h2>用历史拆开两种上下文，也可能制造冲突</h2>
+<p>为每条静态分支准备一个计数器成本很高。先给四个两位计数器排编号 0 到 3，每个初态为 1。假定指令都四字节对齐，取 $P=PC\gg2$。最简单的按地址查表方式只用 $P$ 的低两位。0x100 和 0x110 除以 4 分别得到 64 和 68，低两位都是 00，会更新同一个槽。这种不同来源落到同一位置的现象叫<strong>别名冲突</strong>。</p>
+<p>再加一个两位全局历史寄存器 H，初始为 00，每次左移一位，在最低位送入真实方向，T 为 1，N 为 0。采用 McFarling 在 <a href="https://www.ece.ucdavis.edu/~akella/270W05/mcfarling93combining.pdf">Combining Branch Predictors</a> 中讨论的 gshare 思路，将地址和历史按位异或。预测和训练要用这次查表时的旧 H。</p>
+$$\begin{aligned}
+i_{\rm PC}&=P\mathbin{\&}3,\\
+i_{\rm gshare}&=(P\oplus H)\mathbin{\&}3,\\
+H'&=((H\ll1)+[T])\mathbin{\&}3.
+\end{aligned}$$
+<div class="lab cpu-lab">
+<div class="over">实验 02　同一串结果，改变分支地址或索引</div>
+<div class="num-controls"><label>输入<select id="histStream"><option>TNTNTNTN</option><option>TTTNTTTN</option><option>TTNNTTNN</option><option>NNNNNNNN</option></select></label><button id="histReset">复位</button></div>
+<div class="num-controls"><label>分支地址<select id="histLayout"><option value="single">同一条 0x100</option><option value="alias">交错 0x100 和 0x110</option><option value="apart">交错 0x100 和 0x104</option></select></label></div>
+<div id="histData" class="num-results"></div>
+<div class="scroll"><table><thead><tr><th>次</th><th>PC</th><th>旧 H</th><th>PC 槽 / 猜</th><th>异或槽 / 猜</th><th>实际</th><th>新 H</th></tr></thead><tbody id="histRows"></tbody></table></div>
+<div class="num-message" id="histWhy" role="status"></div>
+<small>两套表各有四个计数器，彼此独立。异或方案另用两位全局历史。带 × 的预测出错。</small>
+</div>
+<p>默认只有一条分支。前四次 gshare 依次查 0、1、2、1 号槽。第一次 T 在槽 0 猜错，第二次 N 在槽 1 猜对。第三次 T 第一次访问槽 2，又猜错。从此 H=01 时总遇到 N，H=10 时总遇到 T，余下全对。按 PC 查表仍然在槽 0 的两个弱状态间反复横跳。</p>
+<p>换成两条分支交错。第一条总是 T，第二条总是 N。地址相差 16 字节时，两者仍挤在同一个 PC 槽。把第二条改到 0x104，就分到槽 1，PC 方案只错第一条的冷启动。指令内容和每条分支的方向都没改。</p>
+<p>最后把地址恢复为单条，输入换成 TTTNTTTN。按 PC 错 3 次，gshare 却错 7 次。尤其注意第 3、4 次遇到的 H 都是 11，实际结果却不同，刚加过一次的计数器又被减回去。历史不够长时，两种前因会有相同的结尾。表越分越细，有限样本还可能来不及训练。</p>
+</section>
+
+<section id="tage-lab">
+<h2>TAGE 为什么同时保留长短不同的历史</h2>
+<p>一个分支可能只跟上一条判断有关，另一个却取决于八次以前进入了哪一条路径。若只用两位历史，第二个规律看不见。若一开始就把所有上下文按很长的历史分开，相似的短规律又难以共享训练。TAGE 把一个基础预测器和几张带标签的表并列起来，让不同的表观察不同长度的历史。</p>
+<p>按几何级数拉开长度。例如短表看最近 2 位，中表看 4 位，长表看 8 位。每张表先用地址与相应历史算索引，再用标签检查读出的条目是否匹配。多个表命中时，先考察历史最长的命中项。去掉它之后所能得到的预测叫备选预测。没有带标签的命中项，就退回基础预测。</p>
+<div class="lab cpu-lab">
+<div class="over">实验 03　只翻转一位历史，看哪张表失配</div>
+<div class="num-controls"><button id="tagFar">翻转最老一位</button><button id="tagShort">只命中短表</button><button id="tagReset">复位</button></div>
+<div id="tagBits" class="tag-bits"></div><small>左端最早，右端最近。1 为 T，0 为 N。地址固定为 0x100。</small>
+<div class="scroll"><table><thead><tr><th>长度</th><th>使用的历史</th><th>索引</th><th>请求标签</th><th>存储标签</th><th>计数器</th><th>结果</th></tr></thead><tbody id="tagRows"></tbody></table></div>
+<div class="num-results" id="tagData"></div><div class="num-message" id="tagWhy" role="status"></div>
+<small>静态快照，只演示带标签查找和长短表选择。不会用点击结果重新训练。</small>
+</div>
+<h3>把快照的第一行算到最后一行</h3>
+<p>为了能手算，用 $h_L$ 表示历史的低 L 位，令 $P=64$。各表只在 2 号槽放入有效项。索引用 $(P\oplus h_L)\mathbin{\&}3$，请求标签用 $((P\gg2)\oplus(h_L\gg2))\mathbin{\&}63$。表中存的标签分别为 16、17、61，有符号计数器分别是 3、−2、1，非负猜 T，负数猜 N。基础预测固定为 N。</p>
+<p>复位的历史为 10110110。三段后缀的十进制值为 2、6、182，索引全是 2，标签分别为 $16\oplus0=16$、$16\oplus1=17$、$16\oplus45=61$。三个都匹配，用 8 位表猜 T，备选是 4 位表的 N。翻转最老一位，长表请求标签变成 $16\oplus13=29$，于是退到中表猜 N。再翻最后一位，索引改变，三张表都找不到有效项。</p>
+<h3>长表命中，为什么还要记住备选</h3>
+<p>若长表和短表天天给出相同答案，长表即使猜对很多次也未必增加了多少信息。两者意见不同而长表正确时，才看得出保留这项的独特价值。TAGE 设计利用有用性计数影响替换，错误时可以尝试在更长历史的表中分配新项。新项经验不足，有些实现还会比较新项和备选的表现来选用预测。</p>
+<p>真实设计要把很长的历史折叠到有限的索引和标签里，不同上下文仍可能碰巧命中同一个短标签。应同时计算基础表、方向计数器、标签、有用位、历史和恢复状态的存储代价。上面的简化索引只用来解释一次查找，不能拿来复现 <a href="https://jilp.org/vol8/v8paper1.pdf">Seznec 与 Michaud 的原论文</a>中的误预测率。读论文时先找 provider、alternate prediction 和 useful counter 三处定义。</p>
+</section>
+
+<section id="branchless">
+<h2>两个分数都算好了，能直接选一个吗</h2>
+<p>回到选词。若两个整数分数已经在寄存器里，所需结果只是其中较大的分数，C++ 可以写成 <code>tea &gt; water ? tea : water</code>。先把“水”的得分写入结果寄存器，再根据比较结果决定要不要换成“茶”的得分。下面是本机对<a href="#predict-program">同章 best 函数</a>生成的<a href="results/best.s">全部执行指令</a>。</p>
+<pre><code id="bestAsm">@@RESULT:best.s@@</code></pre>
+<p>按 Windows x64 调用约定，ECX 装着“茶”的 128 分，EDX 装着“水”的 100 分。MOV 先让 EAX=100。CMP 设置标志，效果像计算 $128-100$，不写回差值。CMOVG 检查有符号严格大于条件，即 ZF=0 且 SF=OF。成立就把 ECX 复制到 EAX，因此返回 128。若分数相等，ZF=1，EAX 保留“水”的得分。想返回获胜的词，还要保留候选编号，只看相等的两个分数无法区分它们。</p>
+<p>这里的选择使用<strong>条件移动</strong>（CMOV），无需在两个后继地址之间预测方向。条件仍然存在，结果依赖比较标志和候选数据。RET 仍是一条控制转移。把这样的选择称为无分支编程（branchless programming），说的是消除了这处条件跳转。编译器可以把 if、条件表达式或标准库函数转换成同一段代码，也可能因目标和代价模型不同选择跳转。</p>
+<h3>把条件变成掩码</h3>
+<p>若候选是两个 32 位无符号字 $a,b$，已经有条件位 $t\in\{0,1\}$，令 $m=(0-t)\bmod 2^{32}$。当 $t=1$，m 全是 1，否则全是 0。于是下面的式子逐位选择一个完整的字。</p>
+$$v=(a\land m)\lor(b\land\neg m)=b\oplus((a\oplus b)\land m).$$
+<p>先只看一个不同的位。若 m 该位为 1，右式把 b 翻成 a，若为 0 就保留 b。相同的位本来就不变。这个证明能推广到向量掩码。C++ 里先用正确的有符号或无符号关系求条件，再用无符号字形成掩码。不要为了省一条比较，先做可能溢出的有符号减法。</p>
+<aside class="note"><b>何时不能先算完两边</b>假设 x 指向一个长度为 n 的数组，i 是无符号下标。表达式 <code>i &lt; n ? x[i] : 0</code> 只在范围内读取。若改成先读 x[i] 再与掩码相与，i=n 时读取已经越界。类似地，除数为零、函数有副作用时也不能直接把两边都算完。查 <a href="https://eel.is/c%2B%2Bdraft/expr.cond">C++ 工作草案的条件运算符</a>以及 <a href="https://cdrdv2-public.intel.com/868140/253666-089-sdm-vol-2a.pdf#page=277">Intel 的 CMOVcc 语义</a>。CMOV 使用内存源时，不能靠条件为假来保证不读那个地址。</aside>
+</section>
+
+<section id="select-lab">
+<h2>消掉一次跳转，最多值得多做多少工作</h2>
+<p>假设分支方向容易判断，只有胜出的那一侧需要做一次昂贵的修正。把两边都算完再选择可能很亏。反过来，如果两份分数都已在手，再多做一次简单选择就能避开难猜的方向，代价又不同。先用一个可以推翻的成本模型估算。</p>
+<p>设实际走 T 的比例为 $p$，误预测比例为 $m$。两条路径各自额外的工作量为 $C_T,C_N$。分支本身成本 B，猜错一次额外损失 P，无分支选择成本 S。以同一时间单位记账，暂假设两边都能合法求值、计算不重叠、两种方案的公共部分相同，则</p>
+$$\begin{aligned}
+E_{\rm branch}&=B+pC_T+(1-p)C_N+mP,\\
+E_{\rm both}&=C_T+C_N+S.
+\end{aligned}$$
+<div class="lab cpu-lab">
+<div class="over">实验 04　找出两种方案的分界点</div>
+<div class="num-controls"><label>路径工作量<select id="selWork"><option value="equal">各 3 拍</option><option value="ready">两边已有结果</option><option value="rare">T 用 20 拍，N 用 1 拍</option></select></label><button id="selReset">复位</button></div>
+<label class="num-slider">跳转占 <output id="selPv"></output>%<input id="selP" type="range" min="0" max="100" value="50" aria-label="实际跳转百分比"></label>
+<label class="num-slider">预测错 <output id="selMv"></output>%<input id="selM" type="range" min="0" max="100" value="25" aria-label="误预测百分比"></label>
+<label class="num-slider">猜错多花 <output id="selCost"></output> 拍<input id="selPenalty" type="range" min="0" max="30" value="12" aria-label="误预测代价"></label>
+<div class="num-results" id="selData"></div><div class="num-message" id="selWhy" role="status"></div>
+<small>B 和 S 各按 1 拍计。跳转比例与猜错比例分别输入，滑块不会替你假定一种预测器。</small>
+</div>
+<p>每侧 3 拍，$B=S=1$，$P=12$，有跳转的期望成本为 $4+12m$，两边都算是 7 拍。令两者相等，得到临界误预测率 $m=25\%$。把误预测率调到 10%，有跳转的方案平均只需 5.2 拍。再调到 50%，它就需要 10 拍。两边都算的成本仍是 7 拍。</p>
+<details id="select-bound"><summary>推导　为什么两侧的权重会在分界式里对调？</summary>
+<p>从两边都算的成本中扣掉按真实方向原本就要做的工作。</p>
+$$E_{\rm both}-E_{\rm branch}=(1-p)C_T+pC_N+S-B-mP.$$
+<p>真正多做的 T 路工作出现在不走 T 的那些次，所以权重是 $1-p$。若 $P&gt;0$，要让两边都算严格更快，需要 $m&gt;((1-p)C_T+pC_N+S-B)/P$。若阈值超过 1，模型内不可能达到。若 P 为零，直接比较常数项。</p>
+<p>取 $p=0.05,C_T=20,C_N=1$。额外工作是 $0.95\times20+0.05\times1=19.05$ 拍，猜错最多也只罚 12 拍。若两条路径能完全并行，另一种模型也许该用两者的最大值来近似延迟。但即使时间重叠，端口、缓存和带宽仍可能增加负担。需要用实测决定哪一个近似更合适。</p>
+</details>
+<p>工程上先检查条件两侧是否允许提前求值，再看汇编有没有条件跳转。若有，尽量拿真实输入同时记录分支数、预测错误数与总时间。改变输入顺序时保持数据集合和工作量可比。第九章测到的四链用时比与这里的预测代价没有直接换算关系。</p>
+</section>
+
+<section id="predict-program">
+<h2>用八次方向核对预测器</h2>
+<p>程序固定同一 PC，一套表只按地址，另一套表再异或历史。每次先读旧状态、记下对错，再训练当前槽，最后更新历史。这条先后顺序非常重要。如果先把真实方向移进历史再查表，预测就偷看了答案。另一个函数 <code>best</code> 用于检查本机怎样选择较大的有符号整数。</p>
+<div class="codebar"><a href="examples/predict.cpp" download>↓ predict.cpp</a><button data-copy="predictCpp">复制完整代码</button></div>
+<pre class="source" tabindex="0"><code id="predictCpp">@@EXAMPLE:predict.cpp@@</code></pre>
+<p>前两行在 Windows 编译运行，第三行另导出汇编。在 Linux 或 WSL 可用最后两行检查相同的方向串。</p>
+<pre><code id="predictCmd">zig c++ -std=c++20 -O2 -Wall -Wextra examples/predict.cpp -o predict.exe
+.\predict.exe
+zig c++ -std=c++20 -O2 -S -masm=intel examples/predict.cpp -o predict.s
+g++ -std=c++20 -O2 -Wall -Wextra examples/predict.cpp -o predict
+./predict</code></pre>
+<p>以下为<a href="results/predict.txt">本篇 Windows 工具链的输出</a>。每行的数字都是模型猜错的次数。CPU 运行这个模拟器本身会执行许多指令，不能把这里的数字当作处理器硬件计数器读数。</p>
+<pre class="terminal"><code id="predictOut">@@RESULT:predict.txt@@</code></pre>
+<p>在<a href="#alias-lab">实验 02</a>固定同一地址，依次切换四条方向串。最后一条的 H 始终为 00，计数器第一次从 1 降到 0，随后一路饱和，两套预测都不会猜错。把实例改成两条不同的 PC 后，程序也要跟着改地址选择才能比较。</p>
+</section>

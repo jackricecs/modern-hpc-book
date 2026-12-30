@@ -1,0 +1,101 @@
+<section id="isa-x86">
+<h2>x86-64 怎样把读取藏进乘法</h2>
+<p>以下三节对应章首完全相同的 <a href="#isa-step">score_step</a>。先读 Windows x64 版本。函数入口处 ECX=127，RDX=0x1000，R8D=1。假定该地址处存放实验 03 的数组。摘录保留函数标签和全部可执行指令，去掉调试、对齐等汇编器指令。</p>
+<pre><code id="stepX">@@RESULT:stepx.s@@</code></pre>
+<p>第一条 IMUL 有两个显式操作数。<code>dword ptr</code> 指定读取四字节，地址为 RDX+8，因此读到 1。与 R8D 里的权重相乘，低 32 位写回 R8D。第二条 <code>lea</code> 在这里借用地址计算的加法，把 R8 和 RCX 相加，低 32 位写入 EAX。它不去访问数值 128 指向的内存。最后 RET 从栈顶取回返回地址。</p>
+<h3>unsigned 为什么能用有符号乘法</h3>
+<p>假设从内存读出 FFFFFFFF，权重为 2。按无符号算得 8589934590，按补码算得 −2，两者的低 32 位都是 FFFFFFFE。这里正好只取乘积低半。类似地，LEA 使用 64 位地址寄存器时，即使输入寄存器高半还有别的位，也不会影响所取的低 32 位。</p>
+<details id="mul-low"><summary>证明　何时不能混用两种乘法？</summary>
+<p>令 $m=2^{32}$，两个位串按无符号读为 $u,v$，按有符号读为 $u-\alpha m,v-\beta m$，其中 $\alpha,\beta$ 为各自的最高位。展开乘积</p>
+$$(u-\alpha m)(v-\beta m)-uv=m(\alpha\beta m-\alpha v-\beta u).$$
+<p>差总是 $m$ 的倍数，因此低半相同。若取完整乘积、高半或用标志判断溢出，就要按所需解释分别处理。例如上例的有符号结果 −2 可表示，无符号结果却超出 32 位。再看<a href="https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html">卷 2 的 IMUL</a>，区分单操作数的宽结果和这里的双操作数形式。</p></details>
+<p>一条 IMUL 同时描述读内存与乘法，两件事仍有先后关系。读数若迟到，乘法就缺一个操作数。到<a href="#uops">第九章</a>，我们会把架构指令与内部调度的工作分开计数。</p>
+</section>
+
+<section id="isa-arm">
+<h2>AArch64 怎样用一条指令完成乘加</h2>
+<p>再读 AArch64 Linux 目标。输入顺序不变，在入口处寻找 W0、X1、W2。第一条显式读取 32 位的第三个元素，第二条有四个寄存器位置。先遮住左边的目的寄存器，只看右边三个输入。</p>
+<pre><code id="stepA">@@RESULT:stepa.s@@</code></pre>
+<p>读完 LDR 后 W8=1，原指针 X1 不变。<code>madd w0, w8, w2, w0</code> 先取旧的 W8、W2、W0，再把 $1\times1+127$ 的低 32 位写回 W0。源和目的中都有 W0，语义上仍读旧值。RET 默认通过链接寄存器 X30 返回。</p>
+<p>把 x[2] 改成 3 后，W8 变成 3，W0 最终是 130。若只误读相邻的 x[1]，W8 会是 7，结果是 134。这让我们能从最后一个数字反推偏移是不是错了一格。</p>
+<p>这里是整数 MADD，乘积和加数只关心最终余数。第二章的浮点 FMA 则要追究中途是否舍入。即使两条指令名字都带乘加，验证要求仍有差别。遇到 A64 汇编时，可从 <a href="https://developer.arm.com/documentation/ddi0602/latest/">Arm A64 指令说明</a>分别查 LDR (immediate)、MADD 和 RET 的操作数顺序。</p>
+</section>
+
+<section id="isa-rv64">
+<h2>RV64 为什么先扩宽，最后又只加低半</h2>
+<p>第三份输出来自 RV64 Linux 目标。a0、a1、a2 是 x10、x11、x12 的 ABI 别名。开篇手写的 RV32 例子另用了临时寄存器 t0，也就是 x5。下面编译器发现原来的数组指针以后不用了，直接复用 a1。</p>
+<pre><code id="stepR">@@RESULT:stepr.s@@</code></pre>
+<p>第一条先用旧 a1 形成地址，再把四字节内容符号扩展到 64 位，覆盖 a1。第二条 MUL 乘两个 XLEN 位寄存器，保留低 64 位。第三条 ADDW 取低 32 位相加，再把 32 位结果符号扩展到 64 位的 a0。最后的 <code>ret</code> 是汇编别名，基础形式可写成 <code>jalr x0, 0(ra)</code>，目标来自返回地址寄存器 ra，丢弃新的链接值。</p>
+<p>考察难一点的输入。把 sum 设为 1，x[2] 设为 FFFFFFFF，w 设为 2。LW 后 a1 是 FFFFFFFFFFFFFFFF，MUL 后为 FFFFFFFFFFFFFFFE。ADDW 得到低字 FFFFFFFF，扩展后 a0 又是十六个 F。C++ 调用者按 unsigned 读低字，得到 4294967295，符合 $1+(2^{32}-1)\times2$ 取模的结果。</p>
+<aside class="note"><b>扩宽再用时要重想一次</b>若接下来的任务是把这个 unsigned 数值转换成 64 位无符号数，所需位串是 00000000FFFFFFFF。把接口中的符号扩展结果直接当作那个宽数，会多出一整段高位。可查 <a href="https://docs.riscv.org/reference/isa/v20240411/_attachments/riscv-unprivileged.pdf#page=58">RV64I 的 32 位值约定</a>和 <a href="https://docs.riscv.org/reference/isa/v20240411/unpriv/m-st-ext.html">M 扩展的乘法定义</a>。</aside>
+<p>三份程序连同返回指令分别有三、三、四行指令。只数行数还无法判定哪一份更快。它们使用了不同的机器接口，内部执行资源、数据是否已在缓存以及时钟频率都没有从汇编里给出。</p>
+</section>
+
+<section id="abi-lab">
+<h2>谁规定参数在哪，返回地址放哪</h2>
+<p>现在只换操作系统约定，保留 x86-64。Windows 上第一条 IMUL 从 RDX 取数组地址。若把遵循另一套约定的目标文件硬接进来，RDX 可能装的是权重 1，随后的读取就会出错。<strong>ABI</strong> 让单独编译的调用者与被调用者对参数、结果、寄存器保存义务和栈布局达成一致。</p>
+<div class="lab cpu-lab">
+<div class="over">实验 04　从调用前走到函数返回</div>
+<div class="num-controls"><label>调用约定<select id="abiKind"><option value="win">Windows x64</option><option value="sysv">System V AMD64</option><option value="arm">AAPCS64</option><option value="rv">RISC-V LP64D</option></select></label><button id="abiReset">复位</button></div>
+<div class="num-results" id="abiArgs"></div>
+<div class="cpu-stage" id="abiSteps"></div>
+<div class="cpu-mono" id="abiState"></div><div class="num-message" id="abiWhy" role="status"></div>
+<small>调用者为本次调用预留空间前的栈指针是 0x2000。只有三个普通参数，叶函数不另开栈帧。数据地址 0x1000 与栈分开。</small>
+</div>
+<p>Windows x64 的前三个普通整数或指针参数按位置使用 RCX、RDX、R8。本例两个 unsigned 只用对应的低 32 位。调用前预留四个八字节的影子槽，即使实际只传三个参数。0x2000 减 32 得 0x1FE0，CALL 再压八字节返回地址，进入叶函数时 RSP=0x1FD8。返回地址占 0x1FD8 至 0x1FDF，影子区占 0x1FE0 至 0x1FFF。RET 弹回地址，最后由调用者收回预留空间。</p>
+<p>System V AMD64 的同一签名使用 EDI、RSI、EDX，没有这 32 字节的强制影子区。我们从已对齐的 0x2000 直接调用，入口变成 0x1FF8。两者的返回值都从 EAX 读。看到函数名相同、架构也相同，还得查目标 ABI。<code>extern "C"</code> 使链接名便于定位，不能自动完成这两套调用约定的转换。</p>
+<h3>没有压栈，返回地址会丢吗</h3>
+<p>AAPCS64 的前三个参数在 W0、X1、W2，BL 把链接地址放进 X30。RISC-V 标准整数调用约定把前三个参数放在 a0、a1、a2，常用 JAL 或 JALR 把链接地址写入 ra。叶函数没有继续调用别人，本例可以保持 SP=0x2000。</p>
+<p>若中途还要调用一个辅助函数，新调用会覆盖原来的链接。函数得先把自己的返回地址保存在不会被破坏的位置。举一个 AArch64 非叶函数的常见序言，<code>stp x29, x30, [sp, #-16]!</code> 先把 SP 减到 0x1FF0，再保存两个八字节的值。<code>mov x29, sp</code> 建立帧指针。退出时 <code>ldp x29, x30, [sp], #16</code> 恢复两者并把 SP 加回去。是否建立帧指针还要按平台和编译选项判断。</p>
+<p><strong>栈帧</strong>是某次调用为保存现场、局部量和后续调用准备的那段空间。以 Windows 为例，若从入口 0x1FD8 再发起一次普通调用，叶函数的前提就消失了。若无其他保存需求，可减 40 字节，得到 0x1FB0，既给下一级留 32 字节又恢复 16 字节对齐。手写实际函数还须遵守展开信息等平台要求，参见<a href="#ch02C">第 02C 章</a>。</p>
+<details id="abi-preserve"><summary>推导　跨过一次调用，手中的值还能用吗？</summary>
+<p>先圈出调用返回后仍需要的值，再看各自所在的位置。Windows 下 R8 属于易失寄存器。若要在第二次调用后继续使用权重，调用者必须事先另存或重新计算。若改用非易失的 RBX，被调用者又有责任在返回时恢复自己接手的旧 RBX。保存的成本由哪个函数承担，取决于选择了哪类寄存器。</p>
+<p>在 AAPCS64 看 x19 至 x28，在 RISC-V 标准整数约定看 s0 至 s11，都能找到由被调用者保持的寄存器。按 ABI 文档检查整张表，特别留意返回地址、栈指针和平台保留寄存器。上述例子只讨论普通整型与指针，浮点、变长参数或大型结构体有额外规则。</p></details>
+</section>
+
+<section id="isa-program">
+<h2>把解码和原生执行分开验证</h2>
+<p>下面的程序有两个互相独立的检验。一个从 32 位整数中提取 RV32IM 的字段，另一个调用真实的 <code>score_step</code>。前者可以在 x86 上运行，因为它只操作位串，并不执行位串里的指令。后者由本机编译器生成并运行。</p>
+<div class="codebar"><a href="examples/decode.cpp" download>↓ decode.cpp</a><button data-copy="decodeCpp">复制完整代码</button></div>
+<pre class="source" tabindex="0"><code id="decodeCpp">@@EXAMPLE:decode.cpp@@</code></pre>
+<p>把两个源文件放回仓库的 examples 目录。前两行用于 Windows，后两行用于 Linux 或 WSL。若漏掉 step.cpp，编译器能看到声明，链接器却找不到函数实现。</p>
+<pre><code id="decodeCmd">zig c++ -std=c++20 -O2 -Wall -Wextra examples/decode.cpp examples/step.cpp -o decode.exe
+.\decode.exe
+g++ -std=c++20 -O2 -Wall -Wextra examples/decode.cpp examples/step.cpp -o decode
+./decode</code></pre>
+<p>与<a href="#circuits-program">第六章同一台 Windows x64 主机</a>的<a href="results/decode.txt">输出记录</a>如下。三条手写指令的字节依次为 <code>83 A2 85 00</code>、<code>B3 82 C2 02</code>、<code>33 05 55 00</code>。以 x11 指向数组、x12=1、x10=127 手算，每行之后 x5、x5、x10 分别得到 1、1、128。</p>
+<pre class="terminal"><code id="decodeOut">@@RESULT:decode.txt@@</code></pre>
+<p>测试遍历 $32^3$ 种寄存器组合，检查 ADD 的三个编号、MUL 的类别以及 SUB 被排除，再固定基址和目的字段检查所有 4096 个 LW 位移。它不会执行任意输入的机器码。尤其要区分“能编码 x0”和“写 x0 会留下值”。RISC-V 的 x0 恒读零，指令即使丢弃加载结果，也仍需遵循规定的访存与异常行为。</p>
+<h3>复现三份汇编</h3>
+<p>下面是 Windows x64 上生成<a href="results/stepx.s">本机</a>、<a href="results/stepa.s">AArch64</a> 和 <a href="results/stepr.s">RV64</a> 摘录的命令。打开文件后找 <code>score_step:</code>，读到 ret 为止。后两条只交叉生成汇编，未在这两类处理器上运行。编译器版本和目标选项会改变寄存器分配及指令选择。</p>
+<pre><code id="stepCmd">zig c++ -std=c++20 -O2 -S -masm=intel examples/step.cpp -o stepx.s
+zig c++ -std=c++20 -O2 -S -target aarch64-linux-gnu examples/step.cpp -o stepa.s
+zig c++ -std=c++20 -O2 -S -target riscv64-linux-gnu examples/step.cpp -o stepr.s</code></pre>
+</section>
+
+<section id="isa-source">
+<h2>顺着 LLVM 的描述表找回位号</h2>
+<p>打开 LLVM 17.0.3 的 <a href="https://github.com/llvm/llvm-project/blob/llvmorg-17.0.3/llvm/lib/Target/RISCV/RISCVInstrInfo.td#L692">RISCVInstrInfo.td</a>，搜索 <code>def ADD </code>，留意 ADDI、ADDW 是另外的定义。沿着 ADD 使用的类往上读，记录它给出的两个功能码、整数寄存器输入输出和操作码类别。再去 <a href="https://github.com/llvm/llvm-project/blob/llvmorg-17.0.3/llvm/lib/Target/RISCV/RISCVInstrFormats.td#L276">RISCVInstrFormats.td</a> 找 <code>RVInstR</code>，把 Inst 的各段对应到网页的字段图。</p>
+<p>这里有两个方向。汇编器知道要做 ADD，需把三个编号放进对应字段。反汇编器起初只有位串，要先筛掉固定字段不匹配的候选，再取出寄存器编号。若只认 ADD，固定字段的掩码是 FE00707F，匹配值为 00000033。将 00550533 和 40550533 分别与掩码相与，第二个多出的第 30 位就能把它排除。</p>
+<p><a href="https://github.com/riscv/riscv-opcodes">RISC-V 的 riscv-opcodes 项目</a>还展示了怎样从机器可读的约束生成表格和匹配常量。阅读时区分指令的位布局、可用扩展和汇编别名。光有位布局，仍无法决定某个目标有没有乘法扩展，或调试器要显示 x10 还是 a0。</p>
+</section>
+
+<section id="isa-practice">
+<h2>习题、解答与延伸阅读</h2>
+<details><summary>01 · 解码　内存是 33 85 55 00。它和章首相差哪个源？</summary><p>指令字 00558533 比 00550533 多 0x8000，恰为第 15 位。rs1 从 01010 变为 01011，即 x11。rs2=x5、rd=x10 保持不动。</p></details>
+<details><summary>02 · 编码　让 LW 从当前指针往前读一个元素。</summary><p>若每项四字节，立即数取 −4。用 x11 为基址，x5 为目的，指令字 FFC5A283。内存字节依次是 83 A2 C5 FF。指针指向 x[1] 时可以读取 x[0]，指向 x[0] 时本例没有保证前一个元素存在。</p></details>
+<details><summary>03 · 边界　有符号 12 位偏移能直接够着后面第 512 个四字节元素吗？</summary><p>需要正偏移 2048，超出了上界 2047。最大非负整元素偏移是 511 个。反方向恰好能编码 −2048，但地址是否有效仍取决于数组边界。</p></details>
+<details><summary>04 · 排错　RV64 的 ADD 和 ADDW 何时会让调试器显示不同值？</summary><p>给两个寄存器分别放 000000007FFFFFFF 和 1。ADD 得 0000000080000000，ADDW 得 FFFFFFFF80000000。低字相同，高字取决于是否按位 31 做符号扩展。</p></details>
+<details><summary>05 · 调用　Windows x64 函数入口 RSP 为 0x1FD8，第五个普通整数参数在哪里？</summary><p>跳过八字节返回地址和四个八字节影子槽，偏移 40 字节，即 0x2000。这里假定一份确实有第五个参数的入口布局，章首函数本身没有该槽的实参。</p></details>
+<details><summary>06 · 数学　若只求 32 位的低半，能在每一步都截断吗？</summary><p>能。每次截断改变的量是 $2^{32}$ 的倍数，继续与整数相乘或相加仍保持同余。若中间有比较、右移、除法或饱和操作，则须重新分析。例如 $2^{32}$ 在截断前后与 1 的大小关系不同。</p></details>
+<details><summary>07 · 编程　怎样让小解码器支持 SUB？</summary><p>增加一个类别，在 opcode=0x33、funct3=0 时额外接受 funct7=32。复用相同的三个寄存器字段，把原先期望 other 的测试改成核对 SUB。另选一个确实不在新子集里的编码继续测试拒绝分支。</p></details>
+<details><summary>08 · 研究　指令行数少一条，函数就更快吗？</summary><p>固定同一颗核心和同一个 ABI，先让两份候选实现处理相同输入并比较低字。再分开测试有依赖的连续调用和互相独立的多个实例，控制内联、数据热度、频率与调用开销。保留最终反汇编和原始时间，不能把三个交叉编译目标的行数当作耗时排名。</p></details>
+<ul class="refs">
+<li><a href="https://learn.microsoft.com/en-us/cpp/build/x64-calling-convention">Microsoft x64 调用约定</a> 与 <a href="https://gitlab.com/x86-psABIs/x86-64-ABI">System V AMD64 psABI</a> 核对第三个参数和入口栈对齐。</li>
+<li><a href="https://github.com/ARM-software/abi-aa/blob/main/aapcs64/aapcs64.rst">AAPCS64</a> 查 General-purpose Registers、Stack 和 Frame Pointer，区分 LR 与 SP。</li>
+<li><a href="https://riscv-non-isa.github.io/riscv-elf-psabi-doc/">RISC-V ABIs</a> 查 Integer Register Convention 和 Integer Calling Convention，沿着 a0 追到返回值。</li>
+</ul>
+<aside class="note"><b>一条结束，下一条才开始吗？</b>手写的三条 RV32 指令依次读数组、乘权重、加到总分。乘法确实在等加载结果。但在等待时，处理器能不能先去取加法的指令字节？</aside>
+</section>
+<a class="code-end" href="#code07"><b>本章附录 · 代码逐行解读</b><span>三种目标的汇编与 RV32IM 解码 →</span></a>
+<footer><a href="#ch06">← 06　数字电路与算术逻辑单元</a><a href="#ch07">↑ 返回章首</a><a href="#ch08">08　指令流水线 →</a></footer>

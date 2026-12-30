@@ -1,0 +1,79 @@
+<header class="hero">
+<div class="eyebrow"><b>CHAPTER 07</b><i></i>第二篇 · CPU 是如何真正执行程序的</div>
+<h1>指令集体系结构 ISA</h1>
+<p>调试器停在一条加法前。内存窗口从左到右显示 33 05 55 00，反汇编窗口却写着 add a0, a0, t0。字节里没有 a，也没有 t。处理器到哪里去找那两个加数？</p>
+<div class="meta"><span>11 节</span><span>4 个交互实验</span><a href="#rv-lab">拆一条指令</a><a href="#code07">附录 · 代码逐行解读 →</a></div>
+</header>
+<p>先备好<a href="#register-file">第六章的寄存器文件</a>和<a href="#ch04">第四章的掩码与移位</a>。不会汇编也可以从下面的代码读起。三种架构并排出现时，先跟住同一个值，再记各家的寄存器名字。用到栈时，可配合<a href="#stack-lab">第一篇的单步调用实验</a>。</p>
+
+<section id="isa-step">
+<h2>给最后一分写一份准确的约定</h2>
+<p>给“茶”打分时，前两项已经得到 127。数组 $x=[10,7,1]$，最后一个权重 $w=1$。把最后一步单独提成函数，输入为累计分数、数组首地址和权重，输出为 128。只改数组的第三个元素就能检查程序究竟读了哪里。</p>
+<div class="codebar"><a href="examples/step.cpp" download>↓ step.cpp</a><button data-copy="stepCpp">复制完整代码</button></div>
+<pre class="source" tabindex="0"><code id="stepCpp">@@EXAMPLE:step.cpp@@</code></pre>
+<p>本章目标平台每字节 8 位，unsigned 为 32 位。调用者保证 x 指向至少三个有效且按要求对齐的 unsigned 元素。所有加法和乘法都按模 $2^{32}$ 计算，函数不改数组。若把 sum 换成 $2^{32}-1$，其余不动，应返回 0。这是另一个有用的测试，因为只试 128 看不出高位如何处理。</p>
+<p><strong>指令集体系结构</strong>（instruction set architecture，ISA）规定软件能够观察到的机器状态和指令怎样改变这些状态。为便于手算，先把状态写成 $(PC,R,M)$。PC 指向指令，$R$ 通过编号取寄存器值，$M$ 通过字节地址取内存。需要时还要加上条件标志、异常等。若 RV32 上的一条普通 32 位指令把 x10 和 x5 相加写回 x10，正常完成后的状态满足</p>
+$$R'(10)=(R(10)+R(5))\bmod 2^{32},\quad PC'=PC+4.$$
+<p>其余寄存器与内存保持原样。输入 x10=127、x5=1 时，输出 x10=128。第六章的加法器可以用稠密前缀树，也可以换用别的电路。能否在一拍算完、旁边还有几只加法器，都要看具体的<strong>微架构</strong>。另一个问题是为什么函数入口处偏偏用 x10 传 sum。那由应用二进制接口（ABI）中的调用约定回答。</p>
+</section>
+
+<section id="encoding-lab">
+<h2>同样做加法，指令有多长</h2>
+<p>先把两个数都放进寄存器。只看加法，暂时拿掉数组读取与乘法。三组手写指令均已用本篇工具链的集成汇编器核对。表中按地址递增列出小端目标文件里的指令字节。切换位宽，找出第一处变化。</p>
+<div class="lab opening cpu-lab">
+<div class="over">实验 01　把两个 32 位加数换成 64 位</div>
+<div class="num-controls"><label>寄存器运算<select id="encWidth"><option value="32">32 位</option><option value="64">64 位</option></select></label><button id="encReset">复位</button></div>
+<div class="scroll"><table><thead><tr><th>目标</th><th>汇编</th><th>从低地址到高地址</th><th>长度</th></tr></thead><tbody id="encRows"></tbody></table></div>
+<div id="encWhy" class="num-message" role="status"></div>
+<small>三个目标都令第一个源寄存器兼作目的。RISC-V 这一行在 RV32 与 RV64 两种环境之间切换，关闭压缩指令。</small>
+</div>
+<h3>x86-64 的第一个字节能说清什么</h3>
+<p>按 Intel 语法，<code>add eax, ecx</code> 把 ECX 加到 EAX。这里采用的 <code>01 /r</code> 编码规定目的可为寄存器或内存，源是寄存器。第二字节 <code>C8</code> 拆成 <code>11 001 000</code>，叫 ModR/M 字节。开头 11 表示两个操作数都在寄存器里，001 指向 ECX，000 指向 EAX。换成 64 位，在前面添上 REX.W 前缀 48，寄存器就变成 RCX 和 RAX。</p>
+<p>同一条汇编可能还有别的合法编码，例如交换操作码中的方向和两个字段的位置。处理器处于哪种模式也影响解码。要验证字节，先指定目标和模式，再看汇编器实际选了哪一组。查 <a href="https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html">Intel SDM 卷 2</a> 的 ADD 表和 Instruction Format 小节，可把前缀、操作码、ModR/M、可能的 SIB、位移和立即数逐一对上。</p>
+<h3>另外两行为什么仍然占四字节</h3>
+<p>AArch64 的 A64 指令长 32 位。在这条寄存器加法里，最高位 sf 选择 32 或 64 位，编码字从 <code>0B020000</code> 变为 <code>8B020000</code>。W0、W2 指寄存器低 32 位，X0、X2 指完整 64 位。普通 ADD 不更新 NZCV 标志，若需要标志可另选 ADDS。</p>
+<p>RISC-V 的 ADD 则由当前整数寄存器宽度 XLEN 决定加多宽。同一个 <code>00550533</code>，在 RV32 上做 32 位加法，在 RV64 上做 64 位加法。若要在 RV64 上明确得到低 32 位相加后符号扩展的结果，可以用 ADDW。启用 C 扩展后还可能遇到 <a href="https://docs.riscv.org/reference/isa/v20260120/unpriv/c-st-ext.html">16 位压缩指令</a>。不能一概每次让 PC 加 4。</p>
+<aside class="note"><b>故意让两种宽度算出不同的结果</b>准备两个 64 位值 00000000FFFFFFFF 和 1。x86-64 写 EAX 或 AArch64 写 W0 时，得到的 32 位零还会清掉对应寄存器的高半。做完整 64 位加法则得到 0000000100000000。仅比较低 32 位，两者都正确。</aside>
+</section>
+
+<section id="rv-lab">
+<h2>把四个字节还原成三个寄存器编号</h2>
+<p>回到开篇的字节。这里选 RV32I 加标准整数乘除扩展 M，简称 RV32IM。把低地址的 33 放在最低八位，随后分别乘 $2^8,2^{16},2^{24}$。以十六进制书写，得到</p>
+$$w=\mathtt{33}+(\mathtt{05}\ll8)+(\mathtt{55}\ll16)+(\mathtt{00}\ll24)=\mathtt{00550533}.$$
+<p>先取低七位，$w\mathbin{\&}\mathtt{7F}=\mathtt{33}$，说明它落入寄存器运算类。取第 7 至 11 位时把它们整体右移 7，再与 31 相与，得到目的编号 10。按同样方法取出两个源编号，分别是 10 和 5。最后还要核对两个功能字段。</p>
+<div class="lab cpu-lab">
+<div class="over">实验 02　解码 RV32IM 中的 ADD、MUL 和 LW</div>
+<div class="num-controls"><label>指令字<input id="rvWord" type="text" value="00550533" maxlength="8" spellcheck="false" autocomplete="off" aria-label="八位十六进制指令字"></label><button id="rvReset">复位</button></div>
+<div class="num-controls"><button id="rvMul">乘法</button><button id="rvLoad">取第三项</button><button id="rvMinus">偏移 −4</button><button id="rvSub">改第 30 位</button></div>
+<div class="scroll"><div id="rvFields" class="rv-fields"></div></div>
+<div id="rvData" class="num-results"></div><div class="num-message" id="rvWhy" role="status"></div>
+<small>输入八位十六进制数，高位在左，不写 0x。超出子集的编码只显示候选字段，不能据此判为非法指令。</small>
+</div>
+<p>R 型 ADD 从高到低拆开是 <code>0000000 00101 01010 000 01010 0110011</code>。操作码为 0x33，funct3 和 funct7 都为 0。若只把第 25 位置 1，就得到 <code>02550533</code>，原来三个寄存器不动，运算换成 MUL。在输入 127 和 1 下，结果从 128 变为 127。</p>
+<p>按“改第 30 位”，得到 <code>40550533</code>。它在 RV32I 中是合法的 SUB，我们的小解码器只认三种指令，因而返回“未覆盖”。把所有操作码 0x33 都按加法解读，会让某些程序看起来能跑，算出的值却悄悄变了。</p>
+<h3>分界线为什么要保持在原地</h3>
+<p>按“取第三项”，观察位 31 至 20 合并成一个 12 位立即数。LW 不需要第二个源寄存器，腾出的位可以装偏移量。目的和第一个源仍留在熟悉的位置。这样硬件能在辨认操作的同时把寄存器编号送上读地址线。可对照 <a href="https://docs.riscv.org/reference/isa/v20260120/unpriv/rv32.html">RV32I 2.1 的 Base Instruction Formats</a>，找出 S 型存储指令为什么又要把立即数分开安放。</p>
+<details id="rv-packing"><summary>推导　只知道字段位置，能证明编码再解码一定还原吗？</summary>
+<p>宽 $k$ 位的字段 $u$ 满足 $0\le u&lt;2^k$，左移 $s$ 位后只占 $[s+k-1:s]$。若所有字段互不重叠，把它们按位或起来等价于相加。右移 $s$ 位丢掉下面的字段，再与 $2^k-1$ 相与丢掉上面的字段，留下的正是 $u$。例如把源 x5 换成 x6，只需把位 24 至 20 先清零，再置为 00110，得到 00650533。直接按位或上 6 会把原来的 5 变成 7。</p>
+<p>反之，寄存器号若填 32，第六位会挤进相邻字段。给编码器增加范围检查，和给解码器加掩码，解决的是两个不同阶段的问题。我们的穷举只生成 0 到 31。</p>
+</details>
+</section>
+
+<section id="address-lab">
+<h2>数组下标 2 为什么写成偏移 8</h2>
+<p>假定数组 x 从地址 0x1000 开始，每个元素占四个字节。把下标 $i$ 变成字节地址，先乘元素宽度，再加基址。$i=2$ 时得到 $0x1000+2\times4=0x1008$。这一步只算出了地点。还要从那里读四个字节，才能得到乘数。</p>
+<div class="lab cpu-lab">
+<div class="over">实验 03　移动基址，保持读到的元素不变</div>
+<div class="num-controls"><label>基址指向<select id="addrBase"><option value="0">x[0]</option><option value="1">x[1]</option><option value="2">x[2]</option></select></label><label>目标元素<select id="addrItem"><option value="0">x[0]</option><option value="1">x[1]</option><option value="2" selected>x[2]</option></select></label><button id="addrReset">复位</button></div>
+<div id="addrCells" class="addr-cells"></div>
+<div class="num-results" id="addrData"></div><div id="addrWhy" class="num-message" role="status"></div>
+<small>小端 32 位数组。每格按地址递增显示四个字节。基址放在 x11，LW 的目标为 x5。</small>
+</div>
+<p>固定目标 x[2]，把基址移到 x[1]。指针现在是 0x1004，只需再加 4。接着把目标换成 x[0]，就要加 −4。RISC-V 的普通 LW 对 12 位立即数做符号扩展。−4 在 12 位内的编码为 $4096-4=4092$，即 FFC。于是指令字为 <code>FFC5A283</code>。把它放进<a href="#rv-lab">解码器</a>，看 4092 怎样变回 −4。</p>
+<div class="scroll"><table><thead><tr><th>寻址写法</th><th>本例的有效地址</th><th>编码时的单位</th></tr></thead><tbody>
+<tr><td>x86-64　<code>[rdx + 8]</code></td><td>RDX + 8</td><td>普通位移按字节</td></tr>
+<tr><td>A64　<code>[x1, #8]</code></td><td>X1 + 8</td><td>这里的 LDR W 无符号缩放形式，字段填 2</td></tr>
+<tr><td>RISC-V　<code>8(a1)</code></td><td>a1 + 8</td><td>有符号 12 位字节偏移，字段填 8</td></tr>
+</tbody></table></div>
+<p>对于运行时下标，x86 常用的基址加变址乘比例再加位移可写作 <code>[rdx + rax*4 + 8]</code>，当 RAX=1 时会去读 x[3]。这已经越过本例的三元素数组。硬件能形成这个地址，C++ 调用者却没有保证那里有对象。A64 也有寄存器偏移形式，例如 <code>[x1, x3, lsl #2]</code>。基础 RV32I 的 LW 要先用其他指令算好变动的基址。这里比较的是具体寻址形式，编译器还可以提前移动指针。</p>
+</section>

@@ -165,7 +165,10 @@ function route(){
     articles.forEach(a=>a.hidden=a!==current);
     all('[data-links]').forEach(el=>el.hidden=el.dataset.links!==id);
     all('#tree button').forEach(b=>{
-      if(b.classList.toggle('current',b.dataset.open===id))b.setAttribute('aria-current','page');
+      if(b.classList.toggle('current',b.dataset.open===id)){
+        b.setAttribute('aria-current','page');
+        b.closest('details').open=true;
+      }
       else b.removeAttribute('aria-current');
     });
     document.title=id+(walkTools?' 附录 · 逐行解读 · ':' ')+article.querySelector('h1').textContent+' · '+document.querySelector('.subtitle').textContent;
@@ -220,7 +223,7 @@ addEventListener('scroll',()=>{
 addEventListener('pagehide',()=>{if(scrollY>0)save(progressKey,progress())});
 addEventListener('resize',progress);
 addEventListener('hashchange',route);
-$('ch01').addEventListener('toggle',progress,true);
+document.querySelector('main').addEventListener('toggle',progress,true);
 
 // Read a low n-bit word as a signed two's-complement integer.
 const signedValue=(word,n)=>word>=2**(n-1)?word-2**n:word;
@@ -353,4 +356,11 @@ initAssembly();
 initStability();
 initBitOps();
 initPrecision();
+initCircuits();
+initIsa();
+initPipeline();
+initILP();
+initPrediction();
+initCorePanel('issue',false);
+initCorePanel('cpu',true);
 route();

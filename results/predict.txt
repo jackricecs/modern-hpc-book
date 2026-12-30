@@ -1,0 +1,5 @@
+TTTNTTTN  PC=3  gshare=7
+TNTNTNTN  PC=8  gshare=2
+TTNNTTNN  PC=6  gshare=2
+NNNNNNNN  PC=0  gshare=0
+PASS best(128,100)=128

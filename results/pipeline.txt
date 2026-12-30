@@ -1,0 +1,5 @@
+pairs bypass=0 shared=0  holds=6 denied=0 cycles=16
+pairs bypass=1 shared=0  holds=3 denied=0 cycles=13
+early bypass=1 shared=0  holds=0 denied=0 cycles=10
+early bypass=1 shared=1  holds=0 denied=2 cycles=12
+PASS both scores=128

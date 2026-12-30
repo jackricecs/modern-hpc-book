@@ -1,0 +1,110 @@
+<header class="hero">
+<div class="eyebrow"><b>CHAPTER 09</b><i></i>第二篇 · CPU 是如何真正执行程序的</div>
+<h1>乱序执行与指令级并行</h1>
+<p>第一项 10 × 12 还在乘法器里，下一条加法等着它。再后面有一条 7 × 1，输入早已齐全，可它也要把结果写到同一个寄存器。现在就算，会不会把 120 覆盖掉？</p>
+<div class="meta"><span>12 节</span><span>4 个交互实验</span><a href="#issue-lab">比较两份发射时序</a><a href="#chains-measure">看本机计时</a><a href="#code09">附录 · 代码逐行解读 →</a></div>
+</header>
+<p>本章保持程序的六行一行不动，研究硬件怎样让独立的工作先执行。先用<a href="#register-file">寄存器文件</a>和<a href="#forward-lab">旁路</a>的知识手算，再从真实的 x86-64 循环里找相同的依赖。这里的乱序只发生在一个线程的指令之间，四条计算链也都由同一条线程运行。</p>
+
+<section id="score-dag">
+<h2>把六行程序画成一张依赖图</h2>
+<p>第八章为了看清加载，一开始就把三个乘积放进了内存。现在反过来，假设六个因子已经在寄存器中。R0 到 R5 依次装 10、12、7、1、1、1，R6 保存最近的乘积，R7 保存累计分数，初值为 0。这里的 R0 和其他寄存器一样能存数据。下表是一套教学指令，并非第七章的 RISC-V 编码。</p>
+<div class="scroll"><table><thead><tr><th>编号</th><th>程序要求</th><th>这次使用的值</th><th>顺序结果</th></tr></thead><tbody>
+<tr><th>I1</th><td>R6 ← R0 × R1</td><td>10 × 12</td><td>R6 = 120</td></tr>
+<tr><th>I2</th><td>R7 ← R7 + R6</td><td>0 + 120</td><td>R7 = 120</td></tr>
+<tr><th>I3</th><td>R6 ← R2 × R3</td><td>7 × 1</td><td>R6 = 7</td></tr>
+<tr><th>I4</th><td>R7 ← R7 + R6</td><td>120 + 7</td><td>R7 = 127</td></tr>
+<tr><th>I5</th><td>R6 ← R4 × R5</td><td>1 × 1</td><td>R6 = 1</td></tr>
+<tr><th>I6</th><td>R7 ← R7 + R6</td><td>127 + 1</td><td>R7 = 128</td></tr>
+</tbody></table></div>
+<p>对每个读操作，找出在它之前最后一次写入这个值的指令，从写者画一支箭头指向读者。I2 需要 I1，I4 同时需要 I2 和 I3，I6 同时需要 I4 和 I5。三个乘法之间没有任何一个需要另一个的乘积。图中的横向箭头只有两条，都在下排。</p>
+<figure class="cpu-figure">
+<svg viewBox="0 0 436 175" role="img" aria-label="三个乘法分别向下供给三次加法，三次加法从左到右连接。乘法之间没有数据箭头">
+<defs><marker id="depHead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="currentColor"/></marker></defs>
+<g fill="var(--pale)" stroke="var(--accent)"><rect x="4" y="8" width="114" height="46" rx="7"/><rect x="161" y="8" width="114" height="46" rx="7"/><rect x="318" y="8" width="114" height="46" rx="7"/></g>
+<g fill="var(--hi)" stroke="var(--rust)"><rect x="4" y="117" width="114" height="46" rx="7"/><rect x="161" y="117" width="114" height="46" rx="7"/><rect x="318" y="117" width="114" height="46" rx="7"/></g>
+<g text-anchor="middle"><text x="61" y="37">I1　10×12</text><text x="218" y="37">I3　7×1</text><text x="375" y="37">I5　1×1</text><text x="61" y="146">I2　0+120</text><text x="218" y="146">I4　120+7</text><text x="375" y="146">I6　127+1</text></g>
+<g stroke="currentColor" stroke-width="2" marker-end="url(#depHead)"><path d="M61 55v57"/><path d="M218 55v57"/><path d="M375 55v57"/><path d="M119 140h37"/><path d="M276 140h37"/></g>
+<g><text x="70" y="91">120</text><text x="227" y="91">7</text><text x="384" y="91">1</text><text x="122" y="132">120</text><text x="279" y="132">127</text></g>
+</svg>
+<figcaption>只画传递数值的边。箭头旁的 120 一个是乘积，一个是第一次累加的结果，数值相同，来源不同。</figcaption>
+</figure>
+<p>能从同一条指令流中找出多少可以重叠的工作，叫<strong>指令级并行</strong>（ILP）。图中 I3 可以和 I1 的执行过程重叠，I4 却不能先于 I2 的结果。即使是三个浮点乘积，只要分别保留原来的乘法舍入和加法次序，提前计算独立乘积也不需要重排归约树。真正改括号时才要重新做<a href="#order-lab">第三章的误差实验</a>。这里还假定没有提前暴露的浮点异常。</p>
+<details id="span-score"><summary>推导　若有无限多执行单元，六行至少要多久？</summary>
+<p>把发射到结果可用的延迟记为 $L_i$。忽略取指、提交和资源冲突，定义 $F_i$ 为从时刻 0 开始的最早完成时刻。没有前驱时取最大值为 0，其他情况必须等最后一个输入到齐。</p>
+$$F_i=L_i+\max_{j\to i}F_j.$$
+<p>乘法延迟 3、加法延迟 1 时，I1、I3、I5 最早都在时刻 3 完成。I2 在 4，I4 在 $\max(4,3)+1=5$，I6 在 6。I1→I2→I4→I6 是一条关键路径。所有边从小编号走向大编号，所以依次计算不会循环依赖。每条路径上的延迟都得串行承担，最长的那一条给出下界。</p>
+<p>一台每拍能接一条新乘法的流水乘法器也可能做到同样的 6 个时间间隔。把三个乘法分别放在时刻 0、1、2，结果在 3、4、5 到达，恰好赶上各自的加法。要达到下界，还得有足够早的分配和及时的结果转发。</p>
+</details>
+</section>
+
+<section id="rename-lab">
+<h2>同一个 R6 可以有三个版本吗</h2>
+<p>先在纸上把每次写入的数存在不同的格子。原来的 R0 至 R10 分别放在 P0 至 P10。I1 产生的乘积另开一格 P11，并在一张映射表里记下“以后读 R6，去 P11”。I2 把源位置 P7、P11 记在自己身上，再为新的 R7 申请 P12。接着 I3 为 R6 申请 P13。现在查表，R6 指向 P13。但 I2 已经记下的是 P11，它还会去取 120。</p>
+<div class="lab opening cpu-lab">
+<div class="over">实验 01　逐条分配名字，跟住 I2 的两个源</div>
+<label class="num-slider">已分配 <output id="renameN"></output> 条<input id="renameAt" type="range" min="0" max="6" value="3" aria-label="已经重命名的指令数"></label>
+<div class="num-controls"><button id="renamePrev">上一条</button><button id="renameNext">下一条</button><button id="renameReset">复位</button></div>
+<div class="num-results" id="renameMap"></div>
+<div class="scroll"><table><thead><tr><th>指令</th><th>源一</th><th>源二</th><th>新目的</th><th>替下的旧位置</th></tr></thead><tbody id="renameRows"></tbody></table></div>
+<div class="num-message" id="renameWhy" role="status"></div>
+<small>这里只走分配，不推进执行时间。P 表示一个版本的标签。标签已分配，不保证数值已算好。</small>
+</div>
+<h3>给三种读写顺序分别命名</h3>
+<div class="scroll"><table><thead><tr><th>约束</th><th>本例</th><th>若越过会怎样</th><th>重命名后</th></tr></thead><tbody>
+<tr><th>RAW · 写后读</th><td>I1 写 R6，I2 读 R6</td><td>读不到 120</td><td>I2 必须等 P11</td></tr>
+<tr><th>WAR · 读后写</th><td>I2 读 R6，I3 写 R6</td><td>把 7 当成 120</td><td>读 P11，写 P13</td></tr>
+<tr><th>WAW · 写后写</th><td>I1、I3 都写 R6</td><td>慢的旧写者盖掉新值</td><td>分别写 P11、P13</td></tr>
+</tbody></table></div>
+<p>RAW 是真正传递数值的依赖。WAR 和 WAW 来自重用同一个名字。<strong>寄存器重命名</strong>把后两种约束拆开，使不同版本可以同时存在。它也精确记录了 RAW 该等哪个生产者。I4 的两个源分别来自 P12 和 P13，等 P11 变好仍不足以开工。</p>
+<details id="rename-proof"><summary>证明　为什么必须先查源，再改目的映射？</summary>
+<p>保持一条不变式。在分配前 $k$ 条指令后，映射表的每一项指向这 $k$ 条中最后一次写该名字的版本。没有写入时指向初始版本。初始表按编号一一对应，命题成立。</p>
+<p>处理第 $k+1$ 条时，先用旧表查出每个源。根据归纳假设，取到的正是顺序程序需要的版本。再分配新标签，只修改目的对应的一项，其他项不变，不变式继续成立。已经取走的源标签不会随映射表一起改变。</p>
+<p>把步骤倒过来，I2 首先把 R7 映射为 P12，再查自己的第一个源，就会等待自己尚未生产的 P12。即使一拍同时分配两条，也得让后面那条看到前一条刚建立的映射。例如 I1、I2 同拍分配，I2 的第二个源要是 P11。</p>
+</details>
+</section>
+
+<section id="stations">
+<h2>保留站怎样知道该轮到谁</h2>
+<p>重命名只回答了“等谁”。真正选择下一条指令，还要知道结果到了没有、哪个执行单元有空。可以给每条等待中的指令保留一个位置，记下运算种类、两个操作数的就绪状态以及缺少的标签。经典的这种等待位置叫<strong>保留站</strong>（reservation station）。</p>
+<p>假设 I1 已经开始乘法，I2、I3 先后进入等待区。把“现成的数”和“未来的数”明确写开。</p>
+<div class="scroll"><table><thead><tr><th>时刻</th><th>操作</th><th>第一源</th><th>第二源</th><th>能否请求执行</th></tr></thead><tbody>
+<tr><td>乘积到达前</td><td>I2 加</td><td>0</td><td>等 P11</td><td>不能</td></tr>
+<tr><td>乘积到达前</td><td>I3 乘</td><td>7</td><td>1</td><td>乘法端口可用就能请求</td></tr>
+<tr><td>P11 送来 120 后</td><td>I2 加</td><td>0</td><td>120</td><td>可以请求加法端口</td></tr>
+</tbody></table></div>
+<p>结果到来时带着标签。所有等待 P11 的源都可被这一次通知唤醒，等 P13 的源保持不动。若多条指令都已就绪，调度器还要在能够使用同一端口的候选里做选择。唤醒处理数据，选择处理资源。先准备好的年轻指令可能先执行，这就是本章所说的乱序。</p>
+<p><a href="https://www.cs.virginia.edu/~evans/greatworks/tomasulo.pdf">Tomasulo 1967 年的论文</a>讨论 IBM System/360 Model 91 浮点单元如何通过保留站、标签和公共数据总线协调多个算术单元。原方案可以把保留站身份当作结果来源，广播值时让等待者捕获它。现代实现还可采用独立物理寄存器文件、就绪位和发射队列。下文加入的有序提交与分支恢复是另外的机制。</p>
+<details id="wakeup-cost"><summary>估算　多发几条指令，唤醒电路要做多少次比较？</summary>
+<p>取一个朴素的全相联模型。32 个槽，每槽 2 个源，某拍有 3 个结果标签同时广播。若每个源都与每个广播并行比较，最多要 $32\times2\times3=192$ 次标签相等判断。若物理标签共有 128 个，每次比较至少要识别 7 位编号。已经就绪的源可以关掉比较。</p>
+<p>槽越多，同时看到的独立工作越多，连线和选择的代价也会增长。按操作类别拆开队列、用可预测的完成时刻提前唤醒、限制广播范围，都在改变这笔代价。这个估算没有给出任何具体 CPU 的电路规模。</p>
+</details>
+</section>
+
+<section id="uops">
+<h2>一条指令为什么可能占用两个端口</h2>
+<p>回看<a href="#isa-x86">带内存操作数的 IMUL</a>。ISA 用一条指令表达加载和乘法。某种实现可以在内部把它组织成多个较小的动作，通常称为<strong>微操作</strong>（µop）。地址计算、读数据与乘法涉及不同资源。同一项工作在前端、调度器、执行单元或退休计数器里可能采用不同粒度。</p>
+<p>这里把<strong>执行端口</strong>理解为调度器将工作送往一组执行单元的入口。一条操作可能有多个可选入口，一个入口也可能被不同种类的操作争用。假设端口 P 能接乘法或加法，端口 Q 只能接加法，每个每拍接一条。把两次乘法和两次加法都交给 P，要占四拍。若四条全都就绪，各拍让 P 接乘法、Q 接加法，两拍就能发完。</p>
+<p>再把工作改成三次乘法、一次加法。四次除以两端口得到两拍，但三次乘法都得走 P，至少三拍。这是资源下界的一个反例。对任何一组端口，把只能在这组内执行的工作量加起来，除以它们每拍的总接收能力，再向上取整，都是发完这些工作的必要时间。依赖和就绪时间还可能让它更长。</p>
+<p>查 <a href="https://uops.info/background.html">uops.info 的测量定义</a>时要把微架构、操作数形式、位宽一起固定。<code>imul r9d, edx</code> 与 <code>imul r8d, [rdx+8]</code> 不能只查同一个助记符。若一条指令有多种输入和输出，还要指出量的是哪一条输入到哪一条输出的延迟。下面的模型每条教学指令只发射一次，不替真实指令指定微操作条数。</p>
+</section>
+
+<section id="ports-lab">
+<h2>延迟三拍，为什么能每拍接一个乘法</h2>
+<p>把第一项乘法放在时刻 0 发射，时刻 3 结果可用。两者之差叫<strong>延迟</strong> $L$。如果时刻 1 就能再接另一项独立乘法，启动间隔 $I=1$。第二项在时刻 4 完成，第三项在 5 完成。填满后每拍完成一项，而任何一项都要等三拍。持续完成速率叫吞吐量。每项平均要占用多少周期叫倒数吞吐量，单端口规则下可用启动间隔来描述。</p>
+<div class="lab cpu-lab">
+<div class="over">实验 02　让十二次乘法轮流使用同一端口</div>
+<div class="num-controls"><label>独立链数<select id="portK"><option>1</option><option>2</option><option selected>3</option><option>4</option></select></label><label>乘法器<select id="portMode"><option value="1">每拍可接新项</option><option value="0">完成后才接</option></select></label><button id="portReset">复位</button></div>
+<label class="num-slider">延迟 <output id="portValue"></output> 拍<input id="portDelay" type="range" min="1" max="6" value="3" aria-label="乘法结果延迟"></label>
+<div class="scroll" id="portChart"></div>
+<div class="num-results" id="portData"></div><div class="num-message" id="portWhy" role="status"></div>
+<small>从时刻 0 开始，各链按 A、B、C、D 循环取用。后一项需要同链上一项的结果。表中给出每项的发射与最早可用时刻。</small>
+</div>
+<p>只留一条链 $a\leftarrow a\times k$，下一次乘法需要这次的输出，启动时刻为 0、3、6、9，端口有空也发不出去。两条链交错，A 在 0、B 在 1，时刻 2 两者都没准备好。三条链交错后，A 再次轮到时刚好已满三拍。全部 12 项的最后一次启动在 11，最后一个结果在 14。平均速率 $12/14$ 仍略低于稳态的每拍一项。</p>
+<details id="chains-bound"><summary>推导　到底需要几条独立链才够？</summary>
+<p>每条链至少隔 $L$ 拍才能再用，长期每拍至多贡献 $1/L$ 项。$K$ 条链合起来至多 $K/L$。端口每 $I$ 拍至多接一项，稳态速率 $R$ 满足</p>
+$$R\le\min\left(\frac KL,\frac1I\right),\qquad K\ge\left\lceil\frac LI\right\rceil\ \text{才可能连续用满端口。}$$
+<p>在本实验的等长延迟、固定间隔、输入随时可用和单端口条件下，按顺序轮转。若 $KI\ge L$，每次轮回前一条的结果已到，可以按每 $I$ 拍一项持续发射。若 $KI&lt;L$，每轮发出 K 项后等到第一条链就绪，每轮长 L 拍。这个规则能达到上述稳态界。</p>
+<p>一般地，对第 $i$ 个操作记录上一次占用端口的时刻和本链下一次就绪时刻，取两者限制的较晚值。实验逐项做这一计算。真实循环还要占用其他端口、读寄存器、执行循环控制。把 K 一直增大可能反而触发寄存器溢出到栈上的额外读写。</p>
+</details>
+</section>

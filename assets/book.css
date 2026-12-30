@@ -169,8 +169,8 @@ svg text{fill:var(--ink);font:16px var(--mono)}
 #fpFields,#fpFormula,.fp-neighbors small{font:14px/2 var(--mono);color:var(--soft)}
 .fp-neighbors{justify-content:space-between}
 :is(#ch02,#ch03,#ch04,#ch05) .scroll table{margin:0;min-width:470px}
-:is(#ch01,#ch02,#ch03,#ch04,#ch05) .katex{position:relative}
-:is(#ch01,#ch02,#ch03,#ch04,#ch05) .katex:not(.katex-display *){max-width:100%;overflow:auto hidden;display:inline-block;vertical-align:middle}
+main .katex{position:relative}
+main .katex:not(.katex-display *){max-width:100%;overflow:auto hidden;display:inline-block;vertical-align:middle}
 button.solid,.tabs button.active,.lab button:hover,.tabs button:hover{background:#006d64;color:#fff;border-color:transparent}
 .tabs{margin-bottom:0}.tabs button:last-child{margin-left:auto}
 .codebar{font-size:14px;margin-top:22px}
@@ -519,4 +519,110 @@ pre{scroll-margin-top:140px}
 @container (max-width:315px){
   #ch05 #micro-lab tr :is(td,th){padding:5px 2px}
   #microTable button{padding:5px 2px}
+}
+
+/* Part II · datapaths and cycle-by-cycle execution */
+#ch06{--chapter:'6.'}#ch07{--chapter:'7.'}#ch08{--chapter:'8.'}#ch09{--chapter:'9.'}#ch10{--chapter:'10.'}
+:is(#ch06,#ch07,#ch08,#ch09,#ch10) p{text-align:start}
+:is(#ch06,#ch07,#ch08,#ch09,#ch10) details{scroll-margin-top:90px}
+:is(#ch06,#ch07,#ch08,#ch09,#ch10) .scroll table{min-width:470px;margin:0}
+.cpu-flow{display:flex;justify-content:center;align-items:center;gap:12px;margin:22px 0;text-align:center;font:14px/1.5 var(--ui);color:var(--soft)}
+.cpu-flow span{display:grid;align-content:center;min-height:95px;padding:11px;flex:1;background:var(--bg);border:1px solid var(--line);border-radius:8px}
+.cpu-flow b{display:block;margin-top:6px;color:var(--accent);font:600 16px/1.4 var(--mono)}
+.cpu-flow i{font:20px var(--ui);color:var(--accent)}
+.cpu-figure{margin:1.4em 0;text-align:center}
+.cpu-figure svg{width:100%;max-width:545px;color:var(--soft)}
+.cpu-figure figcaption{margin-top:.5em;font-size:14px;color:var(--soft)}
+.cpu-lab{container-type:inline-size;font-variant-numeric:tabular-nums}
+.cpu-lab .num-controls input{flex:1;min-width:100px;width:152px;padding:6px 9px}
+.cpu-lab .num-controls :is(label,select,input){max-width:100%}
+.cpu-lab .num-message{min-height:0;margin:12px 0}
+.cpu-lab .num-results>div{min-width:100px}
+.cpu-lab .num-results b{font-size:16px;overflow-wrap:anywhere}
+.cpu-lab .scroll{margin:12px 0;scrollbar-width:thin}
+:is(#ch06,#ch07,#ch08,#ch09,#ch10) .cpu-lab .scroll table{min-width:100%;white-space:nowrap;font:14px/1.55 var(--mono)}
+.cpu-lab .scroll :is(th,td){padding:7px 9px;text-align:center;font-variant-numeric:tabular-nums}
+.cpu-lab [aria-pressed=true],.cpu-stage .chosen{background:#006d64;color:white}
+.cpu-lab [aria-invalid=true]{border-color:var(--rust)}
+.cpu-lab small{display:block}
+.cpu-stage,.cpu-slots,.tag-bits{display:flex;align-items:stretch;gap:6px;margin:12px 0}
+.cpu-stage{flex-wrap:wrap}
+.cpu-stage>*{flex:1;white-space:nowrap}
+.cpu-stage span{background:var(--paper);padding:9px 4px;text-align:center;border-radius:6px;border:1px solid var(--line)}
+.cpu-slots>div{flex:1;min-width:0;background:var(--paper);border:1px solid var(--line);border-radius:7px;text-align:center;padding:7px 2px}
+.cpu-slots b{font:600 17px/1.5 var(--mono);color:var(--accent)}
+.cpu-slots .warn,.cpu-chart :is(.held,.kill){background:var(--hi);color:var(--rust)}
+.cpu-slots .warn b{color:var(--rust)}
+.cpu-mono{font:15px/1.75 var(--mono);text-align:center;padding:10px 7px;background:var(--paper);border:1px solid var(--line);border-radius:7px}
+.cpu-bars{display:grid;gap:10px;margin:14px 0}
+.cpu-bars>div{display:flex;align-items:center;gap:10px;font:14px/1.6 var(--mono)}
+.cpu-bars>div>div{flex:1}
+.cpu-bars i,.cpu-bars b{display:block;height:17px;border-radius:3px;background:var(--pale)}
+.cpu-bars b{background:var(--accent)}
+.cpu-bars>div:first-child i{background:var(--hi)}
+.cpu-bars>div:first-child b{background:var(--rust)}
+.cpu-bars span:last-child{text-align:right;min-width:11ch}
+.gp-grid{display:grid;grid-template-columns:auto repeat(8,minmax(0,1fr));gap:6px;text-align:center;align-items:center;margin:16px 0}
+.gp-grid span{font:14px/1.6 var(--mono);color:var(--soft)}
+.gp-grid button,.tag-bits button{font:600 17px/1.7 var(--mono);padding:4px 1px;min-width:0}
+.gp-grid .gp-parent{border:2px solid var(--rust);padding-block:3px;color:var(--rust);background:var(--hi)}
+.tag-bits button{flex:1}
+.tag-bits button[aria-pressed=true]{background:var(--accent);color:var(--paper)}
+.cpu-layers>div{display:grid;grid-template-columns:54px repeat(4,minmax(0,1fr));align-items:center;gap:6px;margin:6px 0;font:14px/1.8 var(--mono)}
+.cpu-layers b{text-align:center;border-radius:5px;background:var(--pale);color:var(--accent)}
+.cpu-layers>div:last-child b{grid-column:2/-1;background:var(--hi);color:var(--rust)}
+.rv-fields{display:flex;min-width:max-content;gap:2px;padding:8px;white-space:nowrap}
+.rv-fields>div{text-align:center;padding:8px;flex:1 0 auto;background:var(--pale);border-radius:5px;color:var(--accent)}
+.rv-fields>div:nth-child(even){background:var(--hi);color:var(--rust)}
+.rv-fields span,.rv-fields b{display:block;font:13px/1.7 var(--mono)}
+.rv-fields b{font-size:16px;letter-spacing:1px;font-weight:bold}
+.addr-cells{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0}
+.addr-cells>div{flex:1;min-width:140px;text-align:center;padding:8px;border:1px solid var(--line);background:var(--paper);border-radius:7px;font-size:14px}
+.addr-cells b{display:block;font:600 15px/1.7 var(--mono)}
+.addr-cells .active{background:var(--pale);border-color:var(--accent)}
+.cpu-subhead{font-weight:600;color:var(--soft);font-size:14px;margin-top:16px}
+.core-events{padding:12px 16px;background:var(--paper);border-left:3px solid var(--accent);font-size:14px}
+.core-events b{color:var(--accent)}
+.core-events ul{padding-left:18px;margin:3px 0 0}
+.core-events li{margin:1px 0}
+:is(#issueRob,#cpuRob):not(:has(table)){padding:10px;text-align:center;color:var(--soft)}
+.cpu-steps output{min-width:110px;font-size:14px}
+.core-marks,.core-watch{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}
+.core-marks button{flex:1;white-space:nowrap;font-size:13px}
+.core-watch span{flex:1 0 44%;padding:8px;text-align:center;border-radius:7px;background:var(--pale);font-size:13px}
+.core-watch b{display:block;font:600 15px/1.65 var(--mono);color:var(--accent)}
+.core-watch span:first-child{background:var(--hi)}
+.core-watch span:first-child b{color:var(--rust)}
+.cpu-chart{font:14px/1.55 var(--mono);white-space:nowrap}
+.scroll .cpu-chart :is(td,th){padding:5px 6px;min-width:32px;height:34px;text-align:center;border-right:1px solid var(--line)}
+.scroll .cpu-chart thead th{padding:0}
+.scroll .cpu-chart th:first-child{position:sticky;left:0;z-index:1;padding:5px 9px;text-align:left;box-shadow:1px 0 var(--line)}
+.scroll .cpu-chart button{border-radius:0;border:0;padding:5px 1px;min-width:100%;font:14px/1.65 var(--mono);background:transparent}
+.scroll .cpu-chart button:is(:hover,[aria-pressed=true]){background:#006d64;color:white}
+.cpu-chart .execute{background:var(--pale);color:var(--accent);font-weight:600}
+.cpu-chart .finish{background:#006d64;color:white;font-weight:600}
+.cpu-chart .ready{background:var(--bg);color:var(--accent)}
+.cpu-chart .allocate{color:var(--soft)}
+.cpu-chart .now{box-shadow:inset 2px 0 var(--rust),inset -2px 0 var(--rust)}
+.cpu-chart .kill{font-weight:bold}
+@container (max-width:500px){
+  .cpu-lab .num-results>div{min-width:42%;padding:7px 5px;font-size:13px}
+  .cpu-lab .num-results b,.cpu-mono{font-size:14px}
+  .gp-grid,.tag-bits,.cpu-slots{gap:4px}
+  .gp-grid span{font-size:12px}
+  .gp-grid button,.tag-bits button,.cpu-slots b{font-size:14px}
+  .cpu-layers>div{font-size:12px;gap:3px;grid-template-columns:46px repeat(4,minmax(0,1fr))}
+  .cpu-bars>div{font-size:12px;gap:6px}
+  .cpu-stage{gap:4px;font-size:13px}
+  .cpu-steps output{min-width:auto}
+  .cpu-lab .scroll :is(th,td){padding:6px;font-size:13px}
+  .scroll .cpu-chart :is(td,th){min-width:28px}
+  .core-events{padding:9px}
+}
+@media(max-width:580px){
+  .cpu-flow{gap:3px;font-size:12px}
+  .cpu-flow span{min-height:82px;padding:5px 2px}
+  .cpu-flow b{font-size:12px}
+  .cpu-flow i{font-size:14px}
+  .cpu-figure svg text{font-size:17px}
 }
